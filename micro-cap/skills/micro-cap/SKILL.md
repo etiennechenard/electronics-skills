@@ -68,6 +68,17 @@ The `.ANO`/`.TNO`/`.DNO` file is plain text: a header block (analysis limits), t
 
 Parse with whitespace splitting; skip until the units line. `NA` appears where a value is undefined (e.g. phase at the first point).
 
+## In an as-code project's pipeline
+
+When the project regenerates through `make.cs` (pcb-as-code, 3dpart-as-code), a simulation that gates the design belongs in that pipeline. It runs whenever its netlist changes, and its verdict sits next to ERC and DRC:
+
+- Wrap the run in a C# entry tool (`dotnet run sim/<name>.cs`). It runs MC12 in batch mode, parses the output files, checks them against the requirement, and prints one gate line (`PROBLEMS 0`). It exits non-zero on failure.
+- Declare it in the project's `stages.cs`:
+  ```csharp
+  new("sim-<name>", "sim/<name>.cs") { Inputs = ["sim/<name>.cir"], Outputs = ["sim/<name>.out"], Gate = @"PROBLEMS 0\b" }
+  ```
+- MC12 is a GUI program, even in batch mode, and two runs at once collide. Keep one sim stage per netlist, and never run sims in parallel.
+
 ## Beyond plain SPICE (references/)
 
 - **Library parts** (`C:\MC12\LIBRARY`, chained by `NOM.LIB`): add
