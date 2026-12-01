@@ -367,3 +367,32 @@ public sealed record FabManifest(string Board, string Rev, string Date, bool Ord
             : (false, $"{Board} rev {Rev} changed since its last export ({what}): bump the Revision if boards of rev {Rev} were ordered");
     }
 }
+
+/// export.cs's write rules: outputs replaced only when their content
+/// changes, and the revision guard judged against every manifest it knows.
+public static class FabExport
+{
+    /// Move a freshly exported file over `dst` unless `dst` has the same
+    /// content with date lines ignored (FabManifest.ContentHash); the fresh
+    /// file is gone either way. True when `dst` was written.
+    public static bool Publish(string fresh, string dst)
+    {
+        if (File.Exists(dst) && FabManifest.ContentHash(fresh) == FabManifest.ContentHash(dst))
+        {
+            File.Delete(fresh);
+            return false;
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dst))!);
+        File.Move(fresh, dst, overwrite: true);
+        return true;
+    }
+
+    /// The verdict on a new export against the manifests it replaces (the
+    /// one committed at HEAD, the one in place; either may be null): refused
+    /// when any refuses, else the first warning.
+    public static (bool Refuse, string? Message) Judge(FabManifest fresh, params string?[] manifests)
+    {
+        var verdicts = manifests.Select(j => fresh.Against(FabManifest.Parse(j))).ToList();
+        return verdicts.FirstOrDefault(v => v.Refuse, verdicts.FirstOrDefault(v => v.Message is not null));
+    }
+}

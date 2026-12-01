@@ -115,6 +115,67 @@ public class FileBasedAppTests : IDisposable
         Assert.Contains("STALE: hello (in.txt changed)", stdout);
     }
 
+    [Fact]
+    public async Task RouteAndExport_keepTheCopperWriteOnlyOnChangeAndGuardAnOrderedRevision()
+    {
+        if (!DotnetOnPath() || !KicadTests.KiCadInstalled)
+            return;
+        var pcb = Path.Combine(_dir, "pcb");
+        var tools = Path.Combine(pcb, "tools");
+        Directory.CreateDirectory(Path.Combine(pcb, "build"));
+        Directory.CreateDirectory(tools);
+        foreach (var f in new[] { "sexpr.cs", "design.cs", "kicad.cs", "specctra.cs", "boardfile.cs", "dsn.cs", "fab.cs",
+                                  "router.cs", "route.cs", "export.cs" })
+            File.Copy(Tool(f), Path.Combine(tools, f));
+        var routed = Path.Combine(pcb, "example.kicad_pcb");
+        var placed = Path.Combine(pcb, "build", "example.placed.kicad_pcb");
+        File.WriteAllText(routed, RouterTests.Routed);
+        File.WriteAllText(Path.ChangeExtension(routed, ".kicad_pro"), RouterTests.Pro);
+        File.WriteAllText(placed, RouterTests.Placed);
+        var route = Path.Combine(tools, "route.cs");
+        var export = Path.Combine(tools, "export.cs");
+
+        // same pads: the copper is kept, the board written once, then left alone
+        var (rc, stdout, stderr) = await Run(route, "example");
+        Assert.True(rc == 0, $"route.cs exited {rc}\nstdout: {stdout}\nstderr: {stderr}");
+        Assert.Contains("copper kept from", stdout);
+        (rc, stdout, _) = await Run(route, "example");
+        Assert.Equal(0, rc);
+        Assert.Contains("unchanged", stdout);
+
+        // export: gates pass (no verify.cs, no fab.json), outputs written once
+        (rc, stdout, stderr) = await Run(export);
+        Assert.True(rc == 0, $"export.cs exited {rc}\nstdout: {stdout}\nstderr: {stderr}");
+        Assert.Contains("EXPORT OK", stdout);
+        Assert.True(File.Exists(Path.Combine(pcb, "gerbers", "example", "manifest.json")));
+        Assert.True(File.Exists(Path.Combine(pcb, "gerbers", "example", "example-bom.csv")));
+        Assert.True(File.Exists(Path.Combine(pcb, "renders", "example_B.svg")));
+        (rc, stdout, _) = await Run(export);
+        Assert.Equal(0, rc);
+        Assert.Contains("gerbers: unchanged", stdout);
+        Assert.Contains("renders: 0 written", stdout);
+
+        // rev A ordered, then its copper changes: refused, nothing replaced
+        var design = Path.Combine(tools, "design.cs");
+        File.WriteAllText(design, File.ReadAllText(design).Replace("new Revision(\"A\", \"2026-01-01\")",
+            "new Revision(\"A\", \"2026-01-01\", Ordered: true)"));
+        (rc, _, _) = await Run(export);
+        Assert.Equal(0, rc);   // same fab files: an ordered revision exports unchanged
+        var gerber = Directory.GetFiles(Path.Combine(pcb, "gerbers", "example"), "*F_Cu*").Single();
+        var before = File.ReadAllText(gerber);
+        File.WriteAllText(routed, File.ReadAllText(routed).Replace("(width 0.25)", "(width 0.3)"));
+        (rc, stdout, stderr) = await Run(export);
+        Assert.Equal(1, rc);
+        Assert.Contains("REFUSED: example rev A was ordered", stderr);
+        Assert.Equal(before, File.ReadAllText(gerber));
+
+        // a moved pad: --from refuses to copy copper that no longer fits
+        File.WriteAllText(placed, RouterTests.Placed.Replace("(at 105 105)", "(at 105 106)"));
+        (rc, _, stderr) = await Run(route, "example", "--from", routed);
+        Assert.Equal(1, rc);
+        Assert.Contains("cannot keep the copper", stderr);
+    }
+
     /// The tool next to the templates: templates/ in the plugin, the
     /// tests' parent folder in a project.
     private static string Tool(string file)

@@ -26,6 +26,7 @@
     <Compile Include="..\templates\boardfile.cs" Link="boardfile.cs" />
     <Compile Include="..\templates\dsn.cs" Link="dsn.cs" />
     <Compile Include="..\templates\fab.cs" Link="fab.cs" />
+    <Compile Include="..\templates\router.cs" Link="router.cs" />
     <Compile Include="..\templates\pipeline.cs" Link="pipeline.cs" />
     <Compile Include="..\templates\stages.cs" Link="stages.cs" />
   </ItemGroup>

@@ -1,11 +1,18 @@
 # Step 5 — route — FreeRouting headless (the hard-won recipe)
 
 `route.cs <board>` turns the generator's `pcb/build/<board>.placed.kicad_pcb`
-into the routed `pcb/<board>.kicad_pcb`. **First, keep what can be kept:**
+into the routed `pcb/<board>.kicad_pcb`. The template `route.cs` (logic in
+`router.cs`) does everything below. This page is what it does and why, for
+when a board needs more (stitching, a different retry policy).
 
-- **Pad signature.** Read both boards with `PcbFile.Board.Load` and compare their `PadSignature()` lists:
-  every copper pad's ref, number, net, absolute position, angle, size,
-  drill and layers. Copper on `unconnected-*` nets is never copied.
+**First, keep what can be kept:**
+
+- **Pad signature.** Read both boards with `PcbFile.Board.Load` and
+  compare their `PadSignature()` lists (`Router.PadsDiffer`): every copper
+  pad's ref, number, net, absolute position, angle, size, drill and layers.
+  The layers are sorted, because KiCad's upgrade rewrites a pad's
+  `F.Paste F.Mask` as `F.Mask F.Paste`. Copper on `unconnected-*` nets is
+  never copied.
 - **When the signatures match, copy the copper.** Take the routed board's
   unlocked tracks and vias (`RoutedCopper`, matched by net name) onto the
   placed board. Then save, refill and gate (item 6 below). That is seconds,

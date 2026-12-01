@@ -66,6 +66,11 @@ unasked — the workflow itself stays documented once, in the skill.
     │   │     fab.cs         the fab's limits from pcb/fab.json + FabCheck, and the
     │   │                    clock-free FabManifest guarding ordered revisions
     │   │     fabcheck.cs    the fab gate: dotnet run fabcheck.cs -- fab.json boards
+    │   │     router.cs      keep-the-copper test, copper copy, FreeRouting run,
+    │   │                    save + refill + DRC written only on change
+    │   │     route.cs       step 5: dotnet run route.cs -- <board> [--reroute|--from x]
+    │   │     export.cs      step 7: DRC/verify/fab gates, gerbers, BOM, pos, SVG
+    │   │                    renders, PDFs, the fab manifest guard
     │   │     pipeline.cs    incremental runner: stages as data, content-hash
     │   │                    stamps, WriteIfChanged (shared with 3dpart-as-code)
     │   │     make.cs        dotnet run pcb/tools/make.cs [-- --status|--dry-run|--list]

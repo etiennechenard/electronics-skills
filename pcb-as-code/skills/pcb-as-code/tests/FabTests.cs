@@ -237,6 +237,35 @@ public class FabTests : IDisposable
     }
 
     [Fact]
+    public void FabExport_judgesAgainstTheManifestInPlaceToo()
+    {
+        var inPlace = FabManifest.Of(Export("a", "2026-10-01"), "b", "F", "2026-10-01", ordered: true).ToJson();
+        var fresh = FabManifest.Of(Export("c", "2026-11-30", "X200Y100D01*"), "b", "F", "2026-10-01", ordered: false);
+        var (refuse, msg) = FabExport.Judge(fresh, null, inPlace);   // nothing at HEAD yet
+        Assert.True(refuse);
+        Assert.Contains("was ordered", msg);
+        Assert.Equal((false, null), FabExport.Judge(fresh, null, null));
+        (refuse, msg) = FabExport.Judge(fresh, inPlace.Replace("\"ordered\": true", "\"ordered\": false"), null);
+        Assert.False(refuse);
+        Assert.Contains("bump the Revision", msg);
+    }
+
+    [Fact]
+    public void FabExport_publishIgnoresDateLines()
+    {
+        var dst = TestBoards.Temp(_dir, "out.gbr", "%TF.CreationDate,2026-10-01T10:00:00-05:00*%\nX100Y100D01*\n");
+        var t = DateTime.UtcNow.AddHours(-1);
+        File.SetLastWriteTimeUtc(dst, t);
+        var fresh = TestBoards.Temp(_dir, "fresh.gbr", "%TF.CreationDate,2026-11-30T20:00:00-05:00*%\nX100Y100D01*\n");
+        Assert.False(FabExport.Publish(fresh, dst));
+        Assert.False(File.Exists(fresh));
+        Assert.Equal(t, File.GetLastWriteTimeUtc(dst));
+        fresh = TestBoards.Temp(_dir, "fresh.gbr", "%TF.CreationDate,2026-11-30T20:00:00-05:00*%\nX200Y100D01*\n");
+        Assert.True(FabExport.Publish(fresh, dst));
+        Assert.Contains("X200Y100D01*", File.ReadAllText(dst));
+    }
+
+    [Fact]
     public void FabManifest_roundTripsThroughJson()
     {
         var m = FabManifest.Of(Export("a", "2026-10-01"), "b", "F", "2026-10-01", ordered: true);

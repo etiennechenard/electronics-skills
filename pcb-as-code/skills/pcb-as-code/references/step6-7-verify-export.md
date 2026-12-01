@@ -22,6 +22,11 @@ Exit non-zero on any problem; print `TOTAL PROBLEMS: n`.
 
 ## Step 7 — export — fab + review outputs, gated
 
+The template `export.cs` does all of this for every board in design.cs
+(`dotnet run pcb/tools/export.cs [-- <board>...]`). Its renders are SVG
+(top, and bottom mirrored); add `Cli.Render` PNGs or other review outputs
+there when the project wants them.
+
 Export proceeds only when all of these hold:
 - **DRC is clean,** or starved-thermal-only. export.cs runs `Kicad.Cli.Drc`
   on every board itself, into its own `pcb/build/<board>-export-drc.json`,

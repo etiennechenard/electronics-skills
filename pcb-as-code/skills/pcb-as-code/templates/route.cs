@@ -1,0 +1,126 @@
+// Put copper on a board, then run KiCad's DRC (router.cs has the logic).
+// The generator writes the placed, unrouted board to
+// pcb/build/<board>.placed.kicad_pcb; this writes pcb/<board>.kicad_pcb, only
+// when its content changes.
+//
+//   dotnet run pcb/tools/route.cs -- <board>            keep the copper of pcb/<board>.kicad_pcb
+//                                                       when no pad moved, else FreeRouting
+//   dotnet run pcb/tools/route.cs -- <board> --reroute  FreeRouting, retried until clean
+//   dotnet run pcb/tools/route.cs -- <board> --from <file.kicad_pcb | git rev>
+//                                                       copy another routing with the same pads
+//   options: --passes <n> (FreeRouting passes, default 12), --seed <n>
+//            (the first attempt's DSN shuffle), --once (one attempt)
+//
+// Keeping the copper turns a change that moves no pad (silk, a value, a
+// zone, the title block) into a copy and a refill: seconds, not a routing
+// run. FreeRouting's result depends on the DSN's order: each retry shuffles
+// it with the next seed; if all 8 attempts fail, change --passes or nudge
+// the placement near the failing net.
+//
+// Exit code 0 when the board has no DRC error and nothing unrouted
+// (warnings are placement fixes in the generator; export.cs refuses them).
+
+#:sdk Microsoft.NET.Sdk
+#:property TargetFramework=net10.0
+#:property NoWarn=CA2266
+#:include sexpr.cs
+#:include kicad.cs
+#:include specctra.cs
+#:include boardfile.cs
+#:include dsn.cs
+#:include router.cs
+
+using System.Diagnostics;
+using PcbFile;
+using Routing;
+
+if (args.Length < 1 || args[0].StartsWith('-'))
+{
+    Console.Error.WriteLine("usage: route.cs <board> [--reroute | --from <file | git rev>] [--passes n] [--seed n] [--once]");
+    return 2;
+}
+var name = args[0];
+string? Opt(string o)
+{
+    int i = Array.IndexOf(args, o);
+    return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+}
+var l = Layout.Of((string)AppContext.GetData("EntryPointFileDirectoryPath")!);
+if (!File.Exists(l.Placed(name)))
+{
+    Console.Error.WriteLine($"{l.Placed(name)} missing: run the board's generator first");
+    return 2;
+}
+int passes = int.Parse(Opt("--passes") ?? "12");
+int seed = int.Parse(Opt("--seed") ?? "0");
+
+if (Opt("--from") is { } from)
+    return Keep(from);
+if (!args.Contains("--reroute") && !args.Contains("--once"))
+{
+    if (!File.Exists(l.Routed(name)))
+        Console.WriteLine($"{name}: no routed board yet: routing");
+    else if (Router.PadsDiffer(Board.Load(l.Placed(name)), Board.Load(l.Routed(name))) is { } why)
+        Console.WriteLine($"{name}: {why}: routing");
+    else
+        return Keep(l.Routed(name));
+}
+int attempts = args.Contains("--once") ? 1 : 8;
+for (int a = 0; a < attempts; a++)
+{
+    if (Done(Router.FreeRoute(l, name, passes, seed + a)) == 0)
+        return 0;
+    Console.WriteLine($"{name}: attempt {a + 1} not clean{(a + 1 < attempts ? ", retrying" : "")}");
+}
+return 1;
+
+// copy the routed copper of `src` (a board file or a git revision of
+// pcb/<name>.kicad_pcb) onto the placed board
+int Keep(string src)
+{
+    var path = src;
+    if (!File.Exists(path))
+    {
+        Directory.CreateDirectory(l.Build);
+        path = Path.Combine(l.Build, $"{name}-from.kicad_pcb");
+        File.WriteAllText(path, Git(l.Pcb, "show", $"{src}:./{name}.kicad_pcb"));   // relative to pcb/
+    }
+    var board = Board.Load(l.Placed(name));
+    var old = Board.Load(path);
+    if (Router.PadsDiffer(board, old) is { } why)
+    {
+        Console.Error.WriteLine($"{name}: cannot keep the copper of {src}: {why}; route it (--reroute)");
+        return 1;
+    }
+    var (nt, nv) = Router.CopyCopper(board, old);
+    Console.WriteLine($"{name}: copper kept from {src}: {nt} track segments, {nv} vias");
+    return Done(board);
+}
+
+// the project's own additions to a routed board go here, before the save
+// (GND stitching vias, teardrops): unlocked copper, so a reroute replaces
+// it and keeping the copper carries it over
+int Done(Board board)
+{
+    var (written, rpt) = Router.Finish(l, name, board);
+    int errors = rpt.Violations.Count(v => v.Severity == "error");
+    var kinds = rpt.Violations.GroupBy(v => $"{v.Severity} {v.Type}").Select(g => $"{g.Key}: {g.Count()}").ToList();
+    Console.WriteLine($"{name}: {(written ? "wrote" : "unchanged")} {l.Routed(name)}");
+    Console.WriteLine($"  DRC {name}: {rpt.Unconnected} unconnected, " +
+                      (kinds.Count > 0 ? "{" + string.Join(", ", kinds) + "}" : "no violations"));
+    return rpt.Unconnected > 0 || errors > 0 ? 1 : 0;
+}
+
+static string Git(string dir, params string[] a)
+{
+    var psi = new ProcessStartInfo("git") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+    psi.ArgumentList.Add("-C");
+    psi.ArgumentList.Add(dir);
+    foreach (var x in a)
+        psi.ArgumentList.Add(x);
+    using var p = Process.Start(psi)!;
+    var o = p.StandardOutput.ReadToEndAsync();
+    var e = p.StandardError.ReadToEndAsync();
+    p.WaitForExit();
+    return p.ExitCode == 0 ? o.Result : throw new InvalidOperationException($"git {string.Join(" ", a)}: {e.Result}");
+}

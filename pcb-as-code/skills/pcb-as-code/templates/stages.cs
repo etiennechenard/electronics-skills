@@ -39,7 +39,7 @@ public static class Stages
             new("route-example", "pcb/tools/route.cs")
             {
                 Args = ["example"],
-                Inputs = ["pcb/build/example.placed.kicad_pcb", "pcb/example.kicad_pro"],
+                Inputs = ["pcb/build/example.placed.kicad_pcb", "pcb/example.kicad_pro", "pcb/example.kicad_dru"],
                 Outputs = ["pcb/example.kicad_pcb", "pcb/build/example-drc.json"],
                 Cost = Cost.Slow,
             },

@@ -195,7 +195,7 @@ public sealed class Board
         {
             var (x, y) = p.Position;
             return FormattableString.Invariant(
-                $"{f.Ref}.{p.Number}|{p.Net}|{x}|{y}|{Nm.Norm360(p.Angle):0.###}|{p.SizeX}|{p.SizeY}|{p.Drill.X}x{p.Drill.Y}|{string.Join(',', p.Layers)}");
+                $"{f.Ref}.{p.Number}|{p.Net}|{x}|{y}|{Nm.Norm360(p.Angle):0.###}|{p.SizeX}|{p.SizeY}|{p.Drill.X}x{p.Drill.Y}|{string.Join(',', p.Layers.Order(StringComparer.Ordinal))}");
         })).Order(StringComparer.Ordinal)];
 
     /// The routed (unlocked) tracks, arcs and vias; with drop, also take them off.

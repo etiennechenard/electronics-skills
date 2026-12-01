@@ -34,16 +34,20 @@ Create the repository layout (see `project-structure.md`), then:
   - copy `templates/*.cs` into `pcb/tools/`;
   - copy `tests/` into `pcb/tools/tests/`.
 - **Rewrite the csproj for the project's layout.** The copied suite's
-  csproj compiles the libraries by relative path: nine explicit
+  csproj compiles the libraries by relative path: ten explicit
   `..\templates\<name>.cs` `Compile Include` entries, the plugin's own
   layout. With the templates flat in `pcb/tools/`, they become
   `..\sexpr.cs`, `..\design.cs`, and so on. Never use a bare `..\*.cs`
   glob: it would also compile the entry files' top-level statements
-  (smoke.cs, fabcheck.cs, make.cs and the project's tools).
+  (smoke.cs, fabcheck.cs, make.cs, route.cs, export.cs and the
+  project's tools).
 - **Set up the pipeline.**
   - Edit `pcb/tools/stages.cs` to the project's boards: one gen and one
     route stage per board, plus verify, fab and export. The file is the
     project's from now on.
+  - `route.cs` and `export.cs` are complete tools: they work for any
+    board in `design.cs`. Edit them only for project specifics, such as
+    GND stitching in route.cs's `Done`, or extra review outputs in export.
   - Add `pcb/.stamps/` and `pcb/build/` to `.gitignore`.
   - `dotnet run pcb/tools/make.cs -- --list` shows the stages with their
     resolved inputs. `references/make.md` explains them.
