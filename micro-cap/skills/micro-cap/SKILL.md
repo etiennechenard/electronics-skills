@@ -5,7 +5,7 @@ description: Run Micro-Cap 12 circuit simulations headlessly (batch mode) on thi
 
 # Micro-Cap 12 batch simulation
 
-Micro-Cap 12 (64-bit) is installed at `C:\MC12\mc12_64.exe`. It is a GUI app, but it supports a batch mode that runs analyses and writes plain-text numeric output. All facts below were verified against this install unless the final section ("Documented but unverified") says otherwise.
+Micro-Cap 12 (64-bit) is installed at `C:\MC12\mc12_64.exe` (when `MC12_EXE` is set, use its path instead, everywhere below, and read every other `C:\MC12\…` path, `LIBRARY` and `Documents` included, as relative to the folder that holds it). It is a GUI app, but it supports a batch mode that runs analyses and writes plain-text numeric output. All facts below were verified against this install unless the final section ("Documented but unverified") says otherwise.
 
 ## Critical facts
 
@@ -68,6 +68,17 @@ The `.ANO`/`.TNO`/`.DNO` file is plain text: a header block (analysis limits), t
 
 Parse with whitespace splitting; skip until the units line. `NA` appears where a value is undefined (e.g. phase at the first point).
 
+## In an as-code project's pipeline
+
+When the project regenerates through `make.cs` (pcb-as-code, 3dpart-as-code), a simulation that gates the design belongs in that pipeline. It runs whenever its netlist changes, and its verdict sits next to ERC and DRC:
+
+- Wrap the run in a C# entry tool (`dotnet run sim/<name>.cs`). It runs MC12 the way the Workflow above does: the `.PRINT` in the netlist, a batch control file (`mc12_64.exe @control`, never the circuit directly), then a poll for the output file and a kill of the process. It parses the output, checks it against the requirement, and prints one gate line (`PROBLEMS 0`). It exits non-zero on failure.
+- Declare it in the project's `stages.cs`, with no `Outputs`: the gate line is its verdict, and a declared output that the run does not leave behind only draws a warning on every run.
+  ```csharp
+  new("sim-<name>", "sim/<name>.cs") { Inputs = ["sim/<name>.cir"], Gate = @"PROBLEMS 0\b", Cost = Cost.Slow }
+  ```
+- MC12 is a GUI program, even in batch mode, and two runs at once may collide (a precaution: see the last section). Keep one sim stage per netlist, and never run sims in parallel.
+
 ## Beyond plain SPICE (references/)
 
 - **Library parts** (`C:\MC12\LIBRARY`, chained by `NOM.LIB`): add
@@ -89,5 +100,7 @@ Parse with whitespace splitting; skip until the units line. `NA` appears where a
 - **User's own schematic files** (drawn in the GUI, also `.cir`/`.ckt`) work in batch mode too, but numeric output must have been enabled in their Analysis Limits dialog; if no output appears, that's the likely cause. The `/NOF` redirect still applies.
 
 ## Documented but unverified
+
+Running two batch instances at once (the pipeline section's "two runs at once may collide"): not tried on this install; the rule is a precaution, since each run shows MC12's GUI and writes next to its circuit.
 
 Image export from batch lines (untested on this install — verify before relying on it): `/IA Page="Main" Output="plot.png"` exports analysis plots, `/IC Page="Page 1" Output="cir.gif"` exports a schematic page. Only one analysis switch per line when using image commands. Also `/S` (save run for later recall), `/R` (recall saved run), `/P`/`/PC`/`/PA` (print). Full reference: `C:\MC12\Documents\rm12.pdf` and `ug12.pdf`; the "Command Lines and Batch Files" topic in `C:\MC12\mc12.chm`.

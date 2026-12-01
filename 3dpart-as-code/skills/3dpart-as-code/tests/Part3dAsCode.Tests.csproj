@@ -31,6 +31,8 @@
     <Compile Include="..\templates\raster.cs" Link="raster.cs" />
     <Compile Include="..\templates\partedit.cs" Link="partedit.cs" />
     <Compile Include="..\templates\paramsheet.cs" Link="paramsheet.cs" />
+    <Compile Include="..\templates\pipeline.cs" Link="pipeline.cs" />
+    <Compile Include="..\templates\stages.cs" Link="stages.cs" />
   </ItemGroup>
 
   <!-- In a project, example/ keeps the worked example (part.cs, bracket.py)

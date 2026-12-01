@@ -2,7 +2,9 @@
 // the model shows (kicad-cli), run each geometry script (parts/*.py) in the
 // project's venv, then gather the bodies and boards into build/assembly.step
 // and cut the views' bodies. A build starts from an empty build/, so nothing
-// a removed script once wrote survives.
+// a removed script once wrote survives. A good build ends by writing
+// build/inputs.json (BuildRecord: the inputs' hashes as the build started),
+// which the later tools judge staleness by.
 //
 //   dotnet run mech/tools/build.cs [-- --mech <dir>]
 
@@ -25,6 +27,8 @@ var invalid = m.Validate();
 if (invalid.Count > 0)
     return Gates.Report("MODEL", invalid) > 0 ? 1 : 0;
 
+var started = DateTime.UtcNow;
+var inputHashes = BuildRecord.Hash(l, l.Inputs(m.AllInputs).Where(File.Exists));
 if (Directory.Exists(l.Build))
     foreach (var e in Directory.EnumerateFileSystemEntries(l.Build).Where(e => e != l.Params))
         if (Directory.Exists(e)) Directory.Delete(e, recursive: true); else File.Delete(e);
@@ -78,4 +82,6 @@ if (problems.Count == 0)
     }
 }
 problems.AddRange(Gates.Outputs(m, l));
+if (problems.Count == 0)
+    new BuildRecord(started, inputHashes).Save(l);
 return Gates.Report("BUILD", problems) > 0 ? 1 : 0;

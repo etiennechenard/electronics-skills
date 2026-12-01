@@ -59,26 +59,60 @@ public sealed record Layout(string Root)
         return new(Directory.GetCurrentDirectory());
     }
 
-    /// The template libraries that read outputs but never shape them.
-    public static readonly string[] NotInputs = ["stl.cs", "raster.cs", "checks.cs", "partedit.cs", "paramsheet.cs"];
+    /// The template libraries that never shape the build's outputs (raster.cs
+    /// draws the renders, which make.cs's render stage tracks through its
+    /// tool's includes), and the pipeline's own files (make.cs's stage list
+    /// and runner).
+    public static readonly string[] NotInputs =
+        ["stl.cs", "raster.cs", "checks.cs", "partedit.cs", "paramsheet.cs", "pipeline.cs", "stages.cs"];
 
-    /// Every file the outputs derive from: the C# library files in tools/
-    /// (part.cs and what it includes; entry tools — the files with a `#:sdk`
-    /// line — and NotInputs are not inputs), pac.py, the geometry scripts,
-    /// requirements.txt, and the model's extra inputs (mech-relative: board
-    /// files, imported STEPs).
+    /// Every file the outputs derive from: everything build.cs pulls in with
+    /// `#:include`, transitively — so a file outside mech/ (the board
+    /// project's case.cs) counts, and a helper only another tool includes
+    /// does not, as for make.cs's build stage — (without a build.cs, every
+    /// library .cs in tools/ and its closure), less the entry tools (the
+    /// files with a `#:sdk` line) and NotInputs; then pac.py,
+    /// the geometry scripts, requirements.txt, and the model's extra inputs
+    /// (mech-relative: board files, imported STEPs).
     public IEnumerable<string> Inputs(IEnumerable<string>? extra = null)
     {
         var sep = Path.DirectorySeparatorChar;
         IEnumerable<string> Files(string dir, string pattern, SearchOption o) =>
             Directory.Exists(dir) ? Directory.EnumerateFiles(dir, pattern, o)
                 .Where(f => !f.Contains($"{sep}obj{sep}") && !f.Contains($"{sep}bin{sep}")) : [];
-        var libs = Files(Tools, "*.cs", SearchOption.TopDirectoryOnly)
-            .Where(f => !NotInputs.Contains(Path.GetFileName(f)) && !File.ReadLines(f).Any(line => line.StartsWith("#:sdk")));
+        static bool Entry(string f) => File.Exists(f) && File.ReadLines(f).Any(line => line.StartsWith("#:sdk"));
+        var build = Path.Combine(Tools, "build.cs");
+        var libs = IncludeClosure(File.Exists(build) ? [build] : Files(Tools, "*.cs", SearchOption.TopDirectoryOnly))
+            .Where(f => !NotInputs.Contains(Path.GetFileName(f)) && !Entry(f));
         return libs.Concat(Files(Tools, "*.py", SearchOption.TopDirectoryOnly))
             .Concat(Files(Parts, "*.py", SearchOption.AllDirectories))
             .Concat(File.Exists(Requirements) ? [Requirements] : [])
             .Concat((extra ?? []).Select(e => Path.GetFullPath(Path.Combine(Root, e))));
+    }
+
+    /// The files and everything their `#:include` lines name, transitively
+    /// (an include is relative to the file naming it), as full paths.
+    public static List<string> IncludeClosure(IEnumerable<string> files)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var order = new List<string>();
+        var todo = new Queue<string>(files.Select(f => Path.GetFullPath(f)));
+        while (todo.Count > 0)
+        {
+            var f = todo.Dequeue();
+            if (!seen.Add(f))
+                continue;
+            order.Add(f);
+            if (!File.Exists(f))
+                continue;
+            foreach (var line in File.ReadLines(f))
+            {
+                var t = line.TrimStart();
+                if (t.StartsWith("#:include ", StringComparison.Ordinal))
+                    todo.Enqueue(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(f)!, t["#:include ".Length..].Trim())));
+            }
+        }
+        return order;
     }
 }
 
@@ -182,16 +216,22 @@ public static class Python
 
     /// The interpreter, creating the venv and installing requirements.txt
     /// on first use. build123d wheels lag new Pythons, so the venv is made
-    /// from 3.12 (`py -3.12` on Windows, `python3.12` elsewhere).
+    /// from the tested 3.12 (`py -3.12` on Windows, `python3.12` elsewhere)
+    /// unless PAC_PYTHON_VERSION names another X.Y.
     public static string Ensure(Layout l)
     {
         var py = Find(l);
         if (File.Exists(py))
             return py;
-        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PAC_PYTHON")))
+        // PAC_PYTHON may name this project's own venv before it exists (the
+        // mech tests want it set): create that one; any other path is a mistake
+        var own = OperatingSystem.IsWindows() ? Path.Combine(l.Venv, "Scripts", "python.exe") : Path.Combine(l.Venv, "bin", "python");
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PAC_PYTHON"))
+            && !string.Equals(Path.GetFullPath(py), Path.GetFullPath(own), StringComparison.OrdinalIgnoreCase))
             throw new FileNotFoundException($"PAC_PYTHON points at {py}, which does not exist");
-        Console.WriteLine($"creating {l.Venv} (Python 3.12) and installing {Path.GetFileName(l.Requirements)}");
-        var (exe, pre) = OperatingSystem.IsWindows() ? ("py", new[] { "-3.12" }) : ("python3.12", Array.Empty<string>());
+        var ver = Environment.GetEnvironmentVariable("PAC_PYTHON_VERSION") is { Length: > 0 } v ? v : "3.12";
+        Console.WriteLine($"creating {l.Venv} (Python {ver}) and installing {Path.GetFileName(l.Requirements)}");
+        var (exe, pre) = OperatingSystem.IsWindows() ? ("py", new[] { "-" + ver }) : ("python" + ver, Array.Empty<string>());
         Check(Run(exe, [.. pre, "-m", "venv", l.Venv]), "creating the venv");
         Check(Run(py, ["-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", l.Requirements]),
             "pip install -r requirements.txt");

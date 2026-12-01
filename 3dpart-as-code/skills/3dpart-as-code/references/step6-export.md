@@ -12,10 +12,13 @@
 
 ## It refuses
 
-- anything stale: a build output, `fit.json` or a render older than an
-  input (part.cs and its libraries, pac.py, the scripts,
-  requirements.txt, the model's `Inputs`), or a params.json that differs
-  from what part.cs writes now;
+- anything stale: an input whose content changed, appeared or went away
+  since the last good build (part.cs and its libraries, pac.py, the
+  scripts, requirements.txt, the model's `Inputs` and its `Boards`' board
+  files; judged by sha256 against
+  `build/inputs.json`, so a touch is not a change), a build output,
+  `fit.json` or a render written before that build started, or a
+  params.json that differs from what part.cs writes now;
 - missing renders;
 - a `mech/params.xlsx` holding edits never pulled into part.cs
   (`SHEET <name>: sheet value <v> not pulled`): run `sheet.cs -- pull`; or

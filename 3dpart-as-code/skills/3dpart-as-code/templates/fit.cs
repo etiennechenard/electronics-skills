@@ -28,6 +28,10 @@ if (stale.Count > 0)
 }
 if (m.Clearances.Count == 0 && m.Sweeps.Count == 0)
 {
+    // an empty report all the same: make.cs's fit stage declares it as
+    // its output, and a missing one would keep the stage stale
+    Directory.CreateDirectory(l.Build);
+    File.WriteAllText(l.FitReport, "{\"clearances\": [], \"sweeps\": []}\n");
     Console.WriteLine($"{m.Name}: no clearances or sweeps declared");
     return Gates.Report("FIT", []);
 }

@@ -20,8 +20,8 @@
 //
 // Merging the returned segments into the .kicad_pcb is the project tool's
 // job: split each wire into its segments, skip segments < 10 um long (a
-// pad's dot), skip a segment identical to one of the board's locked tracks
-// and a via at a locked via's position (the generator's own fixed wiring,
+// pad's dot), skip a segment within 1 um of one of the board's locked tracks
+// and a via within 1 um of a locked via (the DSN's six digits round them) (the generator's own fixed wiring,
 // echoed back), and look nets up by name.
 //
 // Library file for #:include — types only, no top-level statements.
@@ -186,9 +186,24 @@ public static class FreeRouting
     public const string DefaultJava = @"C:\tools\jdk-25.0.4.1+1-jre\bin\java.exe";
     public const string DefaultJar = @"C:\tools\freerouting-1.4.5.1\freerouting-1.4.5.1.jar";
 
+    /// The Java that runs FreeRouting: $FREEROUTING_JAVA, the default
+    /// install, then java on PATH (project-as-code's doctor checks the same).
+    public static string Java() =>
+        Environment.GetEnvironmentVariable("FREEROUTING_JAVA") is { Length: > 0 } e ? e
+        : File.Exists(DefaultJava) ? DefaultJava
+        : OnPath(OperatingSystem.IsWindows() ? "java.exe" : "java") ?? DefaultJava;
+
+    /// The FreeRouting jar: $FREEROUTING_JAR, else the default install.
+    public static string Jar() =>
+        Environment.GetEnvironmentVariable("FREEROUTING_JAR") is { Length: > 0 } e ? e : DefaultJar;
+
+    static string? OnPath(string exe) =>
+        (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Select(d => Path.Combine(d, exe)).FirstOrDefault(File.Exists);
+
     /// Run FreeRouting headless: <c>java -Xmx3g -jar &lt;jar&gt; -de dsn -do ses -mp
     /// passes -mt threads</c>. threads defaults to 1 — the multi-threaded
-    /// optimizer has put tracks through pads (see SKILL.md's route stage);
+    /// optimizer has put tracks through pads (see references/step5-route.md);
     /// widen only after a version proves DRC-clean multi-threaded. Throws
     /// when FreeRouting is not installed, when it times out, or when it
     /// produces no SES (with the tail of its output).
@@ -197,8 +212,8 @@ public static class FreeRouting
     public static void Route(string dsn, string ses, int passes = 12, int maxSeconds = 7200,
         string? java = null, string? jar = null, int threads = 1)
     {
-        java ??= DefaultJava;
-        jar ??= DefaultJar;
+        java ??= Java();
+        jar ??= Jar();
         if (!File.Exists(java) || !File.Exists(jar))
             throw new FileNotFoundException($"FreeRouting not installed ({java}, {jar})");
 

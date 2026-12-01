@@ -3,9 +3,12 @@
 ## Step 2 — gen_lib — project libraries
 
 Write `pcb/lib/<proj>.kicad_sym` (custom symbols) and `pcb/lib/<proj>.pretty`
-(footprints) plus the sym/fp lib tables, then resave with
-`kicad-cli sym upgrade --force` / `fp upgrade --force` so KiCad owns the
-format. Symbols' pin order and spacing decide where schematic wires can run.
+(footprints) plus the sym/fp lib tables, each resaved by kicad-cli so
+KiCad owns the format, and each written only when its content changed, or
+every library file is a diff on every run: the symbol library through
+`Kicad.Cli.SaveIfChanged("sym", …)`, the footprints through a scratch
+`.pretty` (the recipe is at the end of Step 3: `fp upgrade` rewrites the
+whole folder with new UUIDs, so never upgrade `pcb/lib/` in place). Symbols' pin order and spacing decide where schematic wires can run.
 
 ## Step 3 — gen_schematics — one .kicad_sch per board
 
@@ -27,6 +30,21 @@ self-checking:
 - Embed symbols from KiCad's libraries or lib/<proj>.kicad_sym; give every
   symbol a deterministic UUID (uuid5 of a project namespace +
   `board|sym|ref`) — the PCB generator links footprints to symbols by it.
+
+Save each sheet with `Kicad.Cli.SaveIfChanged("sch", path, text)`, and the
+symbol library of step 2 with `SaveIfChanged("sym", path, text)`: KiCad's
+own format, and an unchanged file keeps its bytes, so `make.cs` sees
+nothing to do below it. Footprints cannot go through it (`fp upgrade`
+takes the whole `.pretty` folder and gives new UUIDs): write them into a
+scratch `.pretty`, upgrade it, read each upgraded file back and replace
+every `(uuid "…")` with a deterministic one (uuid5 of the footprint name
+and the item's index, as the symbols' UUIDs are made), then write each
+`.kicad_mod`'s rewritten text with `Pipeline.Files.WriteIfChanged` (it
+writes only when the text differs from the file) (gen_lib.cs then
+`#:include`s pipeline.cs, as gen_pins.cs does).
+The title block's date and revision come from the board's `Revision` in
+design.cs — never `DateTime.Today`, which turns every regeneration into a
+diff.
 
 Gate: `kicad-cli sch erc --severity-all` → 0 errors AND 0 warnings
 (`Kicad.Cli.Erc`), then netlist parity (step 6, `step6-7-verify-export.md`).

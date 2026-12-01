@@ -47,8 +47,9 @@ public static class Cli
         return (p.ExitCode, stdoutTask.GetAwaiter().GetResult(), stderrTask.GetAwaiter().GetResult());
     }
 
-    // The gates the pipeline needs. pcb drc refills zones in memory before
-    // checking; the board file on disk is left alone.
+    // The gates the pipeline needs. pcb drc checks the zone fills as saved
+    // (no --refill-zones here): route.cs saves the board refilled. The board
+    // file on disk is left alone.
 
     /// `kicad-cli pcb drc --severity-all --format json -o <rpt> <board>` —
     /// writes the JSON report and returns it parsed.
@@ -64,6 +65,66 @@ public static class Cli
     {
         Run("sch", "erc", "--severity-all", "--format", "json", "-o", reportPath, kicadSch);
         return ErcReport.Load(reportPath);
+    }
+
+    /// `kicad-cli <kind> upgrade --force <path>`: resave a file KiCad's way
+    /// (kind: sch, pcb, sym or fp — fp takes the .pretty folder).
+    public static void Upgrade(string kind, string path) => Run(kind, "upgrade", "--force", path);
+
+    /// Save generated KiCad text the way KiCad would (`Upgrade`), but only
+    /// when the result differs from the file on disk: a regeneration that
+    /// changes nothing leaves the file, its timestamp and git alone. Returns
+    /// true when the file was rewritten. The upgrade runs on a copy under the
+    /// same name in a scratch folder, next to a copy of the .kicad_pro
+    /// beside it when there is one (pcb/<board>.kicad_pro; a placed board
+    /// in build/ has none), so KiCad sees that project and its side files
+    /// (.kicad_prl) stay out of the way. (pipeline.cs's Files.WriteIfChanged
+    /// does the same for any file; this copy keeps kicad.cs free of includes.)
+    public static bool SaveIfChanged(string kind, string path, string text)
+    {
+        path = Path.GetFullPath(path);
+        var dir = Path.GetDirectoryName(path)!;
+        var scratch = Path.Combine(dir, ".~new-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(scratch);
+        try
+        {
+            var tmp = Path.Combine(scratch, Path.GetFileName(path));
+            var pro = Path.ChangeExtension(path, ".kicad_pro");
+            if (File.Exists(pro) && pro != path)
+                File.Copy(pro, Path.Combine(scratch, Path.GetFileName(pro)));
+            File.WriteAllText(tmp, text);
+            Upgrade(kind, tmp);
+            if (File.Exists(path) && File.ReadAllBytes(tmp).AsSpan().SequenceEqual(File.ReadAllBytes(path)))
+                return false;
+            File.Move(tmp, path, overwrite: true);
+            return true;
+        }
+        finally
+        {
+            try { Directory.Delete(scratch, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    /// `kicad-cli pcb render`: a 3D PNG of the board. Side Top looks at the
+    /// F face, Bottom at the B face; Front/Back/Left/Right look along the
+    /// board's plane (edge-on for a flat board) — a panel board standing in a
+    /// case is still rendered Top (its exterior) and Bottom (its interior).
+    public static void Render(string kicadPcb, string png, string side = "top", int width = 1600, int height = 1000,
+        string quality = "basic")
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(png))!);
+        Run("pcb", "render", "--side", side, "--width", width.ToString(), "--height", height.ToString(),
+            "--quality", quality, "--background", "opaque", "-o", png, kicadPcb);
+    }
+
+    /// `kicad-cli pcb export svg` of some layers, one page fitted to the board
+    /// (B-side views mirrored so they read as seen from behind). SVG/PDF
+    /// exports do not refill zones: export a board whose fills are saved.
+    public static void ExportSvg(string kicadPcb, string svg, string layers, bool mirror = false)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(svg))!);
+        string[] a = ["pcb", "export", "svg", "--layers", layers, "--exclude-drawing-sheet", "--page-size-mode", "2", "-o", svg];
+        Run([.. a, .. mirror ? new[] { "--mirror" } : [], kicadPcb]);
     }
 
     /// `kicad-cli sch export netlist -o <out> <schematic>` — returns the
@@ -105,7 +166,8 @@ public sealed class DrcReport
     {
         if (Unconnected > 0)
             return false;
-        return Violations.All(v => allowStarvedThermal && v.Type == "starved_thermal");
+        // a starved thermal the board's rules raised to an error is not tolerated
+        return Violations.All(v => allowStarvedThermal && v.Type == "starved_thermal" && v.Severity != "error");
     }
 
     public override string ToString() =>

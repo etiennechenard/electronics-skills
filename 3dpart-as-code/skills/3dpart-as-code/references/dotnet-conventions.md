@@ -29,17 +29,24 @@ var m = PartDesign.Model;
   csproj). The first run downloads them.
 - **Library files declare types only** — no top-level statements — in
   their own namespace: `PartModel`, `Part`, `Mech`, `Mesh`, `Raster`,
-  `Checks`, `PartEdit`, `ParamSheet`. Include what a library needs:
+  `Checks`, `PartEdit`, `ParamSheet`, `Pipeline`. Include what a library needs:
   `part.cs` needs `partmodel.cs`; `checks.cs` needs `partmodel.cs`,
   `mech.cs` and `stl.cs`; `raster.cs` needs `stl.cs`; `partedit.cs` needs
   the Roslyn package; `paramsheet.cs` needs `partmodel.cs`, `mech.cs`,
-  `partedit.cs` and both packages.
-- **What counts as a build input**: every library `.cs` in `mech/tools/`
-  except the readers (`stl.cs`, `raster.cs`, `checks.cs`, `partedit.cs`,
-  `paramsheet.cs` — `Layout.NotInputs`),
-  plus pac.py, the scripts, requirements.txt and `Model.Inputs`. Entry
+  `partedit.cs` and both packages; `stages.cs` needs `pipeline.cs` (it has
+  no include of its own: `make.cs` includes both).
+- **What counts as a build input**: every file `build.cs` pulls in with
+  `#:include`, transitively (a board project's `pcb/tools/case.cs`
+  included), except the gates' mesh and image readers and the
+  pipeline's own files (`stl.cs`, `raster.cs`, `checks.cs`, `partedit.cs`,
+  `paramsheet.cs`, `pipeline.cs`, `stages.cs` — `Layout.NotInputs`),
+  plus pac.py, the scripts, requirements.txt, `Model.Inputs` and the
+  `Boards`' board files. Entry
   files (a `#:sdk` line) never are. A new library that shapes no geometry
-  belongs in `NotInputs`, or every edit to it forces a rebuild.
+  belongs in `NotInputs`, or every edit to it forces a rebuild. make.cs's
+  build stage hashes the same closure without that filter: an edit to a
+  reader build.cs includes (`stl.cs`, `checks.cs`) re-runs the build
+  under make, though export would not have refused it.
 - **Trimming/AOT.** File-based apps are checked for trimming: build JSON
   with `JsonNode` implicit conversions (`new JsonArray(1.0, 2.0)`,
   `obj["k"] = 3.0`) — the generic `JsonArray.Add<T>` on a double compiles

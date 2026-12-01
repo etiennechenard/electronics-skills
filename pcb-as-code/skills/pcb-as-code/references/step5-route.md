@@ -1,7 +1,35 @@
 # Step 5 — route — FreeRouting headless (the hard-won recipe)
 
-Per board, from `pcb/tools/route.cs` using `Specctra.Dsn` / `FreeRouting` /
-`Ses`:
+`route.cs <board>` turns the generator's `pcb/build/<board>.placed.kicad_pcb`
+into the routed `pcb/<board>.kicad_pcb`. The template `route.cs` (logic in
+`router.cs`) does everything below but the GND stitching (item 5), which
+goes in its `Done` hook. This page is what it does and why, for when a
+board needs more (stitching, a different retry policy).
+
+**First, keep what can be kept:**
+
+- **Pad signature.** Read both boards with `PcbFile.Board.Load` and
+  compare their `PadSignature()` lists (`Router.PadsDiffer`): every copper
+  pad's ref, number, net, absolute position, angle, size, drill and layers.
+  The layers are sorted, because KiCad's upgrade rewrites a pad's
+  `F.Paste F.Mask` as `F.Mask F.Paste`. Copper on `unconnected-*` nets is
+  never copied.
+- **When the signatures match, copy the copper.** Take the routed board's
+  unlocked tracks and vias (`RoutedCopper`, matched by net name) onto the
+  placed board. Then save, refill and gate (item 6 below). That is seconds,
+  not a re-route, and it is what a silk, outline-note or zone change
+  costs. A net-class change moves no pad but leaves the kept tracks at
+  their old widths: route it again (`--reroute`).
+- **`--from <file|git-rev>` picks a different copper source**, such as
+  `--from HEAD`. With it, a pad mismatch is refused, not copied blindly:
+  copper at old coordinates only surfaces later as DRC shorts.
+- **When the pads moved, or no routed board exists yet**, route it with the
+  recipe below. `--reroute` forces this.
+
+Write the routed board only when it changed (`Router.Finish` does), so an
+unchanged route leaves `make.cs`'s downstream stages fresh.
+
+The full route, per board, using `Specctra.Dsn` / `FreeRouting` / `Ses`:
 
 1. Write the Specctra DSN. kicad-cli has no DSN export, so `dsn.cs` writes
    it from the board text:
@@ -9,7 +37,9 @@ Per board, from `pcb/tools/route.cs` using `Specctra.Dsn` / `FreeRouting` /
    `(classes, holeClearance) = DsnWriter.Project(<board>.kicad_pro)` and
    `name` the DSN's `(pcb <name>)` header (the board's file name).
    Load `board` with `PcbFile.Board.Load`, drop its routed copper
-   (`RoutedCopper(drop: true)`) and write from that copy. The writer follows pcbnew's ExportSpecctraDSN (its
+   (`RoutedCopper(drop: true)`) and write from that copy; the writer also
+   leaves out every pour (rule areas stay), so FreeRouting routes with no
+   pour copper and the refill below restores it. The writer follows pcbnew's ExportSpecctraDSN (its
    header lists the conventions), for two-layer boards:
    - back-side parts are placed `back` at orientation + 180°, with images
      in the front frame;
@@ -42,28 +72,40 @@ Per board, from `pcb/tools/route.cs` using `Specctra.Dsn` / `FreeRouting` /
    (one polygon per island and layer; `ZoneOutline` is the drawn outline,
    not the copper). A candidate via goes in only where a fill of each GND
    layer contains it (`Board.Contains`, which follows KiCad's edge rule). Still look at the result in KiCad before export: that is the
-   sanctioned LOOK step (SKILL.md hard rule 3).
-6. Save (`Board.Save`, which also runs `pcb upgrade`), refill the zones in
-   the saved board (`pcb drc --refill-zones --save-board`, with a scratch
-   report), then gate: `Kicad.Cli.Drc` → `pcb/build/<board>-drc.json`,
-   **0 errors, 0 unrouted**. Warnings are placement fixes in the generator
-   (starved thermal on a pad also tied to copper elsewhere is tolerable —
-   `Clean(allowStarvedThermal: true)`).
+   sanctioned LOOK step (SKILL.md hard rule 3). The hook must be
+   idempotent: on the keep path the board already carries the last run's
+   stitching (copied with the copper), so add a via only where there is
+   none.
+6. Save (`Board.Save`, which also runs `pcb upgrade`) and refill the zones
+   (`pcb drc --refill-zones --save-board`, with a scratch report), both in a
+   scratch folder that holds copies of the project's `.kicad_pro` and
+   `.kicad_dru`: the fill reads their clearances, and a `--save-board` in
+   `pcb/` would also rewrite the `.kicad_pro` in KiCad's expanded form,
+   which the generator then writes back compact on the next run (a change
+   on every make). Gate that scratch copy: `Kicad.Cli.Drc` →
+   `pcb/build/<board>-drc.json` (the last attempt's report, so after a
+   rejection it describes the rejected board), **0 errors, 0 unrouted**
+   (`Router.Finish`'s `accept`). A clean board is copied over
+   `pcb/<board>.kicad_pcb` only when its bytes differ; one that is not is
+   left in `pcb/build/<board>.rejected.kicad_pcb`, and the routed board
+   stays as it was, so a failed reroute never loses the last good routing. route.cs's `accept` takes a board with no
+   unconnected item and no error-severity violation; its warnings are
+   placement fixes in the generator (a starved thermal on a pad also tied
+   to copper elsewhere is tolerable: export's gate,
+   `Clean(allowStarvedThermal: true)`, accepts it too).
 
 Retries: FreeRouting's result depends on the DSN's component/net order,
-and one writer writes one order — so each attempt re-runs with
-`Dsn.Shuffle(dsn, seed + attempt)` in a fresh process, ≤ 8 attempts; if
-all fail, change the pass count (`-mp`) or nudge the placement near the
-failing net. After a change that does NOT move parts or pads, copy the old
-routed copper by net name instead of re-routing (`git show HEAD:pcb/<b>.kicad_pcb`
-as the source). Snapshot boards to `<board>-backups/` before destructive
-regens.
+and one writer writes one order — so attempt `a` (from 0) re-runs with
+`Dsn.Shuffle(dsn, seed + a)` in a fresh process, ≤ 8 attempts; seed 0 is
+the writer's own order, so with the default `--seed 0` the first attempt
+is unshuffled. If all fail, change the pass count (route.cs `--passes`) or
+nudge the placement near the failing net. Snapshot boards to `<board>-backups/` before a full re-route.
 
 Versions: 1.4.5.1 is the known-good default — intermediate releases routed
 worse on the boards tested — but it is a default, not a pin. The 2.x line
 (e.g. 2.5, a claimed major optimizer overhaul) takes the same CLI, so
-evaluating it is one parameter: pass the candidate jar (and its Java, 2.5
-needs 25) to `FreeRouting.Route(java:, jar:)`, route a known board, and
+evaluating it is one setting: point `FREEROUTING_JAR` (and
+`FREEROUTING_JAVA`, 2.5 needs Java 25) at the candidate, route a known board, and
 adopt it only if it beats the default on the same gates — 0 unrouted /
 0 DRC errors, faster or more reliably — keeping the comparison in the
 project's `routing-comparison.md` and the old jar installed as fallback.

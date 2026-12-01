@@ -185,6 +185,20 @@ public sealed class Board
         return (Nm.Of(n[1]), Nm.Of(n[2]));
     }
 
+    /// Every copper pad as `REF.N|net|x|y|angle|w|h|drill|layers` (lengths
+    /// in nm, the angle in degrees), sorted.
+    /// Two boards with the same signature have the same pads in the same
+    /// places on the same nets, so routed copper can move from one to the
+    /// other unchanged (route.cs's keep-the-copper test; the DRC after the
+    /// copy still judges outlines and keepouts).
+    public List<string> PadSignature() =>
+        [.. Footprints.SelectMany(f => f.Pads.Where(p => p.OnCopper).Select(p =>
+        {
+            var (x, y) = p.Position;
+            return FormattableString.Invariant(
+                $"{f.Ref}.{p.Number}|{p.Net}|{x}|{y}|{Nm.Norm360(p.Angle):0.###}|{p.SizeX}|{p.SizeY}|{p.Drill.X}x{p.Drill.Y}|{string.Join(',', p.Layers.Order(StringComparer.Ordinal))}");
+        })).Order(StringComparer.Ordinal)];
+
     /// The routed (unlocked) tracks, arcs and vias; with drop, also take them off.
     public List<List<object>> RoutedCopper(bool drop = false)
     {
@@ -223,13 +237,11 @@ public sealed class Board
         return v;
     }
 
-    /// Write the tree and resave it in KiCad's own format.
-    public void Save(string? path = null)
-    {
-        path ??= Path;
-        File.WriteAllText(path, Sexpr.Dump(Root) + "\n");
-        Cli.Run("pcb", "upgrade", "--force", path);
-    }
+    /// Write the tree in KiCad's own format (`pcb upgrade`), leaving the file
+    /// untouched when that comes out byte-identical (Cli.SaveIfChanged).
+    /// Returns true when the file was rewritten.
+    public bool Save(string? path = null) =>
+        Cli.SaveIfChanged("pcb", path ?? Path, Sexpr.Dump(Root) + "\n");
 
     // ------------------------------------------------------- Edge.Cuts
     /// Edge.Cuts shapes (board and footprints) chained into closed contours,

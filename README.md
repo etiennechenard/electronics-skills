@@ -2,17 +2,37 @@
 
 Agent skills for electronics — design, simulate, source parts, and drive lab instruments — shipped as one plugin marketplace serving both Claude Code and ZCode. Its declared name — the one both harnesses install under, from [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) — is **`electronics-skills`**, whatever this repository's folder happens to be called. ZCode reads this same manifest (its loader probes `.claude-plugin/marketplace.json` first by design), so one listing serves both.
 
+## Start here: `/project-as-code`
+
+For a new hardware project, install **project-as-code** first (after adding
+the marketplace, below), open the empty folder that will hold the project,
+and type `/project-as-code`. It asks one set of questions into
+`docs/brief.md`, checks every tool the project needs (printing the fix for
+each one missing), installs the other plugins it needs on your yes,
+scaffolds the repository, and runs the pcb-as-code, firmware-as-code and
+3dpart-as-code kickoffs from the brief, ending with a green pipeline. Use
+the other skills' own kickoffs only to add a workflow to an existing
+repository.
+
+```
+claude plugin install project-as-code@electronics-skills
+```
+
+In ZCode: `zcode plugins install project-as-code@electronics-skills` (after
+the `zcode plugins marketplace add` below).
+
 ## The plugins
 
 | Plugin | What it does |
 |---|---|
+| [`project-as-code`](project-as-code/README.md) | **Start here.** One command from an empty folder to a green pipeline: the interrogation into `docs/brief.md`, a tool doctor, the plugins needed, the repository scaffold, then the pcb-as-code, firmware-as-code and 3dpart-as-code kickoffs from the brief. |
 | [`micro-cap`](micro-cap/README.md) | Drive Micro-Cap 12 headlessly on Windows: write SPICE netlists, run AC/transient/DC/distortion analyses and digital/mixed-signal logic in batch mode, and parse the numeric output files. |
 | [`parts-search`](parts-search/README.md) | Research parts against the official DigiKey, Mouser, and Newark (element14) APIs — normalized stock, unit price at quantity, price breaks, lifecycle status, substitute candidates, datasheets — plus one-time vendor API-key setup in the Windows Credential Manager. |
-| [`3dpart-as-code`](3dpart-as-code/README.md) | Build 3D-printable parts design-as-code: every dimension, fit and check in a C# single source of truth, geometry in build123d scripts, print-oriented STL and STEP regenerated and gated (probed dimensions, watertight meshes inside the printer, clearance and insertion-sweep fits, pcb-as-code boards as mating parts) — design mode or reproduce mode from a caliper measurement sheet, with a `3dpart-review` sweep of read-only reviewer agents. |
-| [`pcb-as-code`](pcb-as-code/README.md) | Build hardware design-as-code: KiCad 10+ schematics and PCBs generated from a C# single source of truth, verified pin-by-pin, autorouted headlessly with FreeRouting, gated by ERC/DRC, exported to fab gerbers/BOM/renders — with an `hw-review` skill that sweeps read-only reviewer agents over changed docs, design source, schematics and boards. |
+| [`3dpart-as-code`](3dpart-as-code/README.md) | Build 3D-printable parts design-as-code: every dimension, fit and check in a C# single source of truth, geometry in build123d scripts, print-oriented STL and STEP regenerated and gated (probed dimensions, watertight meshes inside the printer, clearance and insertion-sweep fits, pcb-as-code boards as mating parts, rebuilt incrementally by `make.cs`) — design mode or reproduce mode from a caliper measurement sheet, with a `3dpart-review` sweep of read-only reviewer agents. |
+| [`pcb-as-code`](pcb-as-code/README.md) | Build hardware design-as-code: KiCad 10+ schematics and PCBs generated from a C# single source of truth, verified pin-by-pin, autorouted headlessly with FreeRouting, gated by ERC/DRC, exported to fab gerbers/BOM/renders, regenerated incrementally by one `make.cs` — with a `firmware-as-code` skill (the MCU pin header generated from the design, PlatformIO native tests and build as gated stages) and an `hw-review` skill that sweeps read-only reviewer agents over changed docs, design source, schematics and boards. |
 | [`visa`](visa/README.md) | Control VISA-addressable lab instruments (DMMs, scopes, power supplies, signal generators) over GPIB, USB-TMC, Serial/ASRL, and TCPIP/LXI: SCPI query/write/read, multi-command scripts, GPIB bus control, attribute access, USB-TMC control transfers, binary block transfers. |
 
-All five run on either harness — there is one edition of each plugin, not per-harness forks. Their runtime prerequisites (the .NET SDKs, Python 3.12 for build123d, the VISA driver, Micro-Cap 12 itself, vendor API keys) live in each plugin's own README.
+All six run on either harness — there is one edition of each plugin, not per-harness forks. Their runtime prerequisites (the .NET SDKs, Python for build123d, the VISA driver, Micro-Cap 12 itself, vendor API keys) live in each plugin's own README.
 
 ## Add the marketplace to Claude Code
 
@@ -36,6 +56,7 @@ claude plugin marketplace add C:\path\to\electronics-skills
 After installation, the marketplace lands under its **declared name** (`electronics-skills`), not the repository folder name. Install whichever plugins you need:
 
 ```
+claude plugin install project-as-code@electronics-skills
 claude plugin install visa@electronics-skills
 claude plugin install micro-cap@electronics-skills
 claude plugin install parts-search@electronics-skills
@@ -60,7 +81,7 @@ zcode plugins marketplace add https://github.com/etiennechenard/electronics-skil
 zcode plugins install visa@electronics-skills
 ```
 
-Or point the **`+`** button on **Settings → Plugin Management → Discover** at the repository URL, or at a local checkout of it. The listing shows all five plugins — install whichever you need. Installed plugins live under `%USERPROFILE%\.zcode\cli\plugins\cache\electronics-skills\<plugin>\<version>\`.
+Or point the **`+`** button on **Settings → Plugin Management → Discover** at the repository URL, or at a local checkout of it. The listing shows all six plugins — install whichever you need. Installed plugins live under `%USERPROFILE%\.zcode\cli\plugins\cache\electronics-skills\<plugin>\<version>\`.
 
 ## Update (ZCode)
 
@@ -68,7 +89,7 @@ Refresh or update the marketplace and its installed plugins from **Settings → 
 
 ## Next steps
 
-Runtime prerequisites and full usage live in each plugin's own README: **[micro-cap](micro-cap/README.md)**, **[3dpart-as-code](3dpart-as-code/README.md)**, **[parts-search](parts-search/README.md)**, **[pcb-as-code](pcb-as-code/README.md)**, and **[visa](visa/README.md)**.
+Runtime prerequisites and full usage live in each plugin's own README: **[project-as-code](project-as-code/README.md)** (start here), **[micro-cap](micro-cap/README.md)**, **[3dpart-as-code](3dpart-as-code/README.md)**, **[parts-search](parts-search/README.md)**, **[pcb-as-code](pcb-as-code/README.md)**, and **[visa](visa/README.md)**.
 
 ## Adding a plugin (maintainers)
 

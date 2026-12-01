@@ -43,13 +43,22 @@ public class DesignTests
     public void Board_ExtraBom_rowsRoundTrip()
     {
         var rows = new[] { new[] { "H1", "1", "1x20 female header 2.54 mm", "", "socket strip", "" } };
-        var board = new Board("test board", () => [], rows);
+        var board = new Board("test board", () => [], new Revision("A", "2026-01-01"), rows);
         Assert.Equal(rows, board.ExtraBom);
     }
 
     // ---- invariants of the design itself ---------------------------------
 
     public static TheoryData<string> Boards => new(DesignModel.Boards.Keys);
+
+    [Theory]
+    [MemberData(nameof(Boards))]
+    public void EveryBoard_hasARevisionWithADate(string board)
+    {
+        var r = DesignModel.Boards[board].Revision;
+        Assert.Matches("^[A-Z][0-9]*$", r.Rev);
+        Assert.True(DateOnly.TryParseExact(r.Date, "yyyy-MM-dd", out _), $"{board}: revision date '{r.Date}' is not yyyy-mm-dd");
+    }
 
     [Theory]
     [MemberData(nameof(Boards))]

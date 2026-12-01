@@ -1,8 +1,26 @@
 # Step 0 — kickoff: interrogate, structure, document
 
+Starting from nothing? Run `/project-as-code`. It writes `docs/brief.md`,
+checks the tools and calls this kickoff after the boards'. Run this page
+directly to add printed parts to an existing repository, or for a part on
+its own.
+
 A part starts with a short interrogation, then a mechanical scaffold —
 before any geometry. The scaffold may land in an existing repository (a
 pcb-as-code project gets a `mech/` beside its `pcb/`) or a fresh one.
+
+## From a brief
+
+When `docs/brief.md` exists (`references/brief.md` has its format), take
+the answers from its Project (function), Enclosure (printer, environment,
+hardware, assembly), Power (its Heat line) and Off-board parts (what
+mounts in the case) sections, and ask only what is `TBD` or missing. In a
+pcb-as-code project the board-derived answers come from the boards, not the
+user: the mates from the boards and design.cs, through `pcb/tools/case.cs`
+when the project keeps one (`pcb-bridge.md`). Under `/project-as-code`
+the boards are still placeholders: record those answers `TBD` in `docs/mech.md`;
+step 1 takes them from the boards once they are routed (`pcb-bridge.md`).
+Record the answers in `docs/mech.md` as below; the brief is not updated.
 
 ## Interrogate
 
@@ -43,12 +61,28 @@ Create the layout (see `project-structure.md`), then:
   - the worked example a second time, as the pipeline test's fixture:
     `templates/part.cs` and `templates/parts/bracket.py` →
     `mech/tools/tests/example/` (the csproj never compiles that folder).
-- **Rewrite the csproj for the project's layout.** It compiles the eight
+  A file already in place (a re-run after an interruption) is the
+  project's: keep it and copy only the missing ones.
+- **Rewrite the csproj for the project's layout.** It compiles the ten
   libraries by relative path, `..\templates\<name>.cs` in the plugin; in
   `mech/tools/tests/` they become `..\partmodel.cs`, `..\part.cs`, and so
   on. Never a bare `..\*.cs` glob: it would also compile the entry files'
-  top-level statements.
-- **Ignore the generated and local files:** `mech/.venv/`, `mech/build/`,
+  top-level statements. When a kept part.cs (a re-run)
+  already uses `pcb/tools` files (`case.cs`, the board readers `sexpr.cs`,
+  `kicad.cs`, `boardfile.cs`), add each of them too, as
+  `..\..\..\pcb\tools\<name>.cs`, and the same files to every entry tool
+  that includes part.cs (build.cs and the gates after it), as
+  `#:include ../../pcb/tools/<name>.cs` lines (a kept build.cs without
+  them gets them now). Otherwise step 1 adds them when part.cs starts
+  using them (`pcb-bridge.md`). A csproj kept from an
+  interrupted run that still names `..\templates\` was never rewritten:
+  rewrite it now.
+- **Set up the pipeline.** `mech/tools/stages.cs` is the project's from now
+  on. Add the boards the model shows to the build stage's inputs.
+  `dotnet run mech/tools/make.cs -- --list` shows each stage's resolved
+  inputs (`make.md`).
+- **Ignore the generated and local files** in the root `.gitignore`
+  (create it in a fresh folder): `mech/.venv/`, `mech/build/`, `mech/.stamps/`, `.~new-*/`,
   `mech/params.xlsx`, `mech/~$params.xlsx`, `mech/params.tmp.xlsx`, `mech/tools/tests/bin/`, `mech/tools/tests/obj/`. `mech/out/` IS committed
   — it is what gets printed.
 - **Prove the copy** from the project root:
@@ -56,20 +90,29 @@ Create the layout (see `project-structure.md`), then:
   2. `dotnet run mech/tools/build.cs` (creates `mech/.venv` and installs the
      pinned kernel on first run, a few minutes), then `check.cs`, `fit.cs`,
      `render.cs`, `sheet.cs`, `export.cs` on the example — every gate at 0 (`sheet.cs` and `export.cs` download the ClosedXML and Roslyn packages on their first run);
-  3. `dotnet test mech/tools/tests` with `PAC_PYTHON` set to
-     `mech/.venv/Scripts/python.exe` (Windows) so the pipeline tests run
-     live rather than early-returning.
-- **Replace the example.** Write the project's own `part.cs` (step 1) and
-  scripts; delete `mech/parts/bracket.py` and `mech/out/`. The fixture in
-  `tests/example/` stays: it keeps the pipeline tests independent of the
+  3. `dotnet test mech/tools/tests` with `PAC_PYTHON` set to the
+     absolute path of `mech/.venv/Scripts/python.exe` (Windows) so the
+     pipeline tests run live rather than early-returning (they run from
+     their output folder, where a relative path finds nothing);
+  4. `dotnet run mech/tools/make.cs` (it runs the gates once more to stamp
+     them), then `-- --status`: `STALE STAGES: 0`.
+- **The example stays until the project's own part builds.** It is what the copied part.cs
+  builds, so the pipeline stays green through the kickoff. Steps 1-2 write
+  the project's own `part.cs` and scripts; once `dotnet run mech/tools/build.cs`
+  passes on them (SKILL.md's step 2), delete `mech/parts/bracket.py` and `mech/out/` (the example's
+  exports; the project's own export writes the folder anew). The fixture in `tests/example/`
+  stays for good: it keeps the pipeline tests independent of the
   project's model.
-- **Scaffold `AGENTS.md`** (thin — see `project-structure.md`; append a
-  section if the repository already has one) and a README regeneration
-  list.
+- **Scaffold `AGENTS.md`** once (thin — see `project-structure.md`; append
+  a section if the repository already has one, none if this skill's is
+  there; under the header `/project-as-code` wrote, leave out the section's
+  Regenerate bullet: the header's carries make.cs) and the root `README.md`'s
+  regeneration list: append the case's commands to it (the pcb kickoff
+  created it in a board project; create it in a case-alone one).
 
 ## Deploy the documentation
 
-`docs/mech.md` starts as the interrogation record and grows with the part:
+`docs/mech.md` (kept when already there, from an interrupted run) starts as the interrogation record and grows with the part:
 
 | Section | Holds | Grown by |
 |---|---|---|
@@ -82,4 +125,6 @@ Create the layout (see `project-structure.md`), then:
 | Measurement sheet | reproduce mode: `Model.SheetMarkdown()` pasted after each measuring round | 1 |
 | Assembly | the order, insertion paths, what to check on the first print | 4, 6 |
 
-Then continue with step 1 (`step1-part.md`).
+Then continue with step 1 (`step1-part.md`), unless `/project-as-code`
+ran this kickoff (it says so when it invokes the skill): then return to
+it, which runs the next kickoff.

@@ -13,7 +13,7 @@ The gates (`BUILD`, `DIM`, `MESH`, `FIT` at 0, tool tests) are the floor; the sw
 
 1. **Branch and base.** Current HEAD unless the invocation names a branch (checked out here, before anything is measured). Base: the invocation's ref, else `git merge-base main HEAD`. No `main` → stop, ask for the base. "Nothing to review" only when `git diff <base>` is empty after this step.
 2. **Working tree as found.** A dirty tree makes a branch switch a question, never a force. Never ask for a commit or stash. Snapshot `git status --porcelain` (rides to the final report). Untracked files: list them, ask which belong in; the chosen are intent-added file by file (`git add -N <file>`; never `git add -N .`); `mech/build/`, `mech/.venv/`, `bin/`, `obj/` are never offered in. Merge/rebase in progress → stop, ask.
-3. **Build first.** Run the chain once — `build.cs`, `check.cs`, `fit.cs`, `render.cs` — so the renders and probes reviewed are the branch's own. Record the gate results as the **baseline**; pre-existing red stands and is reported, never chased.
+3. **Build first.** Run the chain once (`dotnet run mech/tools/make.cs` where the project has it, which runs only the stale stages; else `build.cs`, `check.cs`, `fit.cs`, `render.cs`) so the renders and probes reviewed are the branch's own. Record the gate results as the **baseline**; pre-existing red stands and is reported, never chased. make.cs prints only `fresh: <stage>` for a stage it skips: its last gate line is in `mech/.stamps/<stage>.log`.
 4. **Review set.** `git diff --name-only <base>`, split by surface. A printed body is "changed" when its script, part.cs, or anything it reads changed — in practice every body when part.cs changed.
 5. **Measure** — authored diff lines **+ 300 per changed printed body**:
    ```bash
@@ -65,7 +65,10 @@ Wave log (wave > 1): <scratch>/wave-log.txt
 ## Step 4 — Apply the fixes (source → rebuild → gates)
 
 - **A generated file is never edited.** A finding on a render or probe translates to `part.cs` (a number, a fit, a check, an orientation), a script (geometry, a probe), or the docs.
-- Then **one** rebuild: `build.cs`, `check.cs`, `fit.cs`, `render.cs`; and `dotnet test mech/tools/tests` if tooling changed.
+- Then **one** rebuild:
+  - With `mech/tools/make.cs`, run it. The wave ends on `make.cs -- --status` = `STALE STAGES: 0`, or on the baseline's own red stages and the stages that read their outputs alone (a failed stage keeps no stamp, so pre-existing red reads as stale, and so do those stages: `never run`, `input … gone` or `(after <stage>)`).
+  - Without it, run `build.cs`, `check.cs`, `fit.cs` and `render.cs`.
+  - Either way, run `dotnet test mech/tools/tests` if tooling changed.
 - **No new red** against the baseline. A fix that cannot go green is reverted and recorded `defer — gate blocked`.
 - Nothing is committed; the sweep's new source files are intent-added so later waves see them.
 

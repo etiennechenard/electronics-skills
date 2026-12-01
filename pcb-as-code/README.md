@@ -7,12 +7,14 @@ file-based apps (`dotnet run tool.cs`)**.
 
 ## What the workflow is
 
-**Starting a project:** with the plugin installed, open the destination
-folder — the (empty) directory that will hold the repository — as the
-working directory in ZCode or Claude Code, and type `/pcb-as-code`
-(equivalently, just describe the hardware project you want: the skill
-also triggers from its description). The agent runs the whole setup
-there — the kickoff, the repository scaffold and the docs skeletons.
+**New project? Run `/project-as-code` first; it sets this plugin up.**
+Install the project-as-code plugin, open the destination folder (the empty
+directory that will hold the repository) in ZCode or Claude Code, and type
+`/project-as-code`. It asks one set of questions into `docs/brief.md`,
+checks the tools, proposes the plugins the project needs (installing on a
+yes), and runs this
+plugin's kickoffs (pcb-as-code, firmware-as-code) from it. `/pcb-as-code`
+on its own adds the workflow to an existing repository.
 
 A new project starts with a short kickoff (step 0): a requirements
 interrogation that structures the repository and deploys the docs
@@ -33,14 +35,22 @@ New projects
 scaffold a thin root `AGENTS.md` so any coding agent orients itself
 unasked — the workflow itself stays documented once, in the skill.
 
+Prerequisites: the .NET 10 SDK (10.0.300 or later), KiCad 10, Java 17+
+with a FreeRouting jar, and PlatformIO for firmware. SKILL.md's toolchain
+table has the tested versions and paths: recommendations, not pins.
+
 ## What's in the plugin
 
 ```
+├── hooks/
+│   ├── hooks.json              Stop hook: after each turn in a project with
+│   └── stale-status.sh         pcb/tools/make.cs, list the stale stages
+│                               (make.cs --status); informs, never blocks
 ├── agents/
 │   ├── hw-reviewer-glm.md      the sweep's read-only reviewer twins
 │   └── hw-reviewer-claude.md   (identical bodies: rules, check lists,
 │                               grades, report format): each harness's
-│                               cheap fast model at high effort, no write
+│                               cheap fast model at a high effort, no write
 │                               tools, no shell, datasheet-capable
 └── skills/
     ├── pcb-as-code/
@@ -49,23 +59,46 @@ unasked — the workflow itself stays documented once, in the skill.
     │   ├── references/      stage detail read on demand, one file per
     │   │                    step or step pair (kickoff, step1 … step8), project
     │   │                    structure + AGENTS.md, fabrication, dotnet
-    │   │                    conventions
+    │   │                    conventions, make.md (the make.cs
+    │   │                    pipeline), brief.md (docs/brief.md's format)
     │   ├── templates/       tested C# copied into new projects' pcb/tools/:
     │   │     sexpr.cs       KiCad s-expression reader/writer (sch/pcb/mod/SES)
-    │   │     design.cs      single-source-of-truth model (Comp/Board/ExpectedPins)
-    │   │     kicad.cs       kicad-cli runner + ERC/DRC/Netlist gates
+    │   │     design.cs      single-source-of-truth model (Comp/Board/Revision/ExpectedPins)
+    │   │     kicad.cs       kicad-cli runner + ERC/DRC/Netlist gates, SaveIfChanged,
+    │   │                    3D Render and SVG export
     │   │     specctra.cs    DSN bump/shuffle, FreeRouting driver, SES reader
     │   │     boardfile.cs   a .kicad_pcb read as text: absolute pads, copper,
     │   │                    outlines, courtyards, KiCad's point-in-polygon rule
     │   │     dsn.cs         the Specctra DSN writer (kicad-cli has no DSN export)
-    │   │     fab.cs         the fab's limits from pcb/fab.json + FabCheck
+    │   │     fab.cs         the fab's limits from pcb/fab.json + FabCheck, and the
+    │   │                    clock-free FabManifest guarding ordered revisions
     │   │     fabcheck.cs    the fab gate: dotnet run fabcheck.cs -- fab.json boards
+    │   │     router.cs      keep-the-copper test, copper copy, FreeRouting run,
+    │   │                    save + refill + DRC written only on change
+    │   │     route.cs       step 5: dotnet run route.cs -- <board> [--reroute|--from x]
+    │   │     export.cs      step 7: DRC/verify/fab gates, gerbers, BOM, pos, SVG
+    │   │                    renders, PDFs, the fab manifest guard
+    │   │     pipeline.cs    incremental runner: stages as data, content-hash
+    │   │                    stamps, WriteIfChanged (shared with 3dpart-as-code)
+    │   │     make.cs        dotnet run pcb/tools/make.cs [-- --status|--dry-run|--list]
+    │   │     stages.cs      the project's stage list (an example to edit)
+    │   │     firmware.cs    firmware-as-code: the MCU's pin map (design.cs +
+    │   │                    its symbol) and pins.h
+    │   │     pio.cs         pio lookup and runner, size and test-summary parsers
+    │   │     gen_pins.cs    dotnet run gen_pins.cs: firmware/include/pins.h
+    │   │     fwtest.cs      the native tests as a gate
+    │   │     fwbuild.cs     pio run with a flash/RAM budget
     │   │     smoke.cs       dotnet-run proof of the #:include path
     │   └── tests/           xUnit suite compiling the templates directly:
     │                        synthetic boards, live kicad-cli integration tests
     │                        (they early-return, reporting as passed, when KiCad is
-    │                        absent) and dotnet-run tests of smoke.cs and
-    │                        fabcheck.cs in either layout
+    │                        absent) and dotnet-run tests of smoke.cs,
+    │                        fabcheck.cs (in either layout), make.cs,
+    │                        route.cs + export.cs, gen_pins.cs, fwtest.cs
+    ├── firmware-as-code/    the firmware tied to the design (its own skill;
+    │   ├── SKILL.md         templates in pcb-as-code's templates/):
+    │   └── references/      kickoff, pins (the header's rules), pipeline
+    │                        (the stages), bring-up
     └── hw-review/           the multi-wave review sweep (its own skill,
                              runs on ZCode and Claude Code):
          ├── SKILL.md        routing: non-negotiables, when not to use
