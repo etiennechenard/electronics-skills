@@ -510,7 +510,7 @@ public sealed class Runner
 ///   --no-downstream   this pipeline only
 public static class Make
 {
-    public static int Main(string[] args, Plan plan, TextWriter? output = null)
+    public static int Run(string[] args, Plan plan, TextWriter? output = null)
     {
         var o = output ?? Console.Out;
         bool status = false, dry = false, list = false, nested = false, downstream = true;

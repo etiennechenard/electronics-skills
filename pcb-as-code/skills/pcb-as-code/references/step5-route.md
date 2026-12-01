@@ -62,9 +62,14 @@ The full route, per board, using `Specctra.Dsn` / `FreeRouting` / `Ses`:
    not the copper). A candidate via goes in only where a fill of each GND
    layer contains it (`Board.Contains`, which follows KiCad's edge rule). Still look at the result in KiCad before export: that is the
    sanctioned LOOK step (SKILL.md hard rule 3).
-6. Save (`Board.Save`, which also runs `pcb upgrade`), refill the zones in
-   the saved board (`pcb drc --refill-zones --save-board`, with a scratch
-   report), then gate: `Kicad.Cli.Drc` → `pcb/build/<board>-drc.json`,
+6. Save (`Board.Save`, which also runs `pcb upgrade`) and refill the zones
+   (`pcb drc --refill-zones --save-board`, with a scratch report), both in a
+   scratch folder that holds copies of the project's `.kicad_pro` and
+   `.kicad_dru`: the fill reads their clearances, and a `--save-board` in
+   `pcb/` would also rewrite the `.kicad_pro` in KiCad's expanded form,
+   which the generator then writes back compact on the next run (a change
+   on every make). Copy the result over `pcb/<board>.kicad_pcb` only when
+   its bytes differ. Then gate: `Kicad.Cli.Drc` → `pcb/build/<board>-drc.json`,
    **0 errors, 0 unrouted**. Warnings are placement fixes in the generator
    (starved thermal on a pad also tied to copper elsewhere is tolerable —
    `Clean(allowStarvedThermal: true)`).

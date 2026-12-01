@@ -235,13 +235,13 @@ public class PipelineTests : IDisposable
             new("a", "tools/a.cs") { Inputs = ["in.txt"], Outputs = ["build/mid.txt"], Cost = Cost.Slow },
         ]);
         var o = new StringWriter();
-        Assert.Equal(0, Make.Main(["--status"], plan, o));
+        Assert.Equal(0, Make.Run(["--status"], plan, o));
         Assert.Contains("STALE: a (never run) [slow]", o.ToString());
         Assert.Contains("STALE STAGES: 1", o.ToString());
         o = new StringWriter();
-        Assert.Equal(2, Make.Main(["--only", "nope"], plan, o));
+        Assert.Equal(2, Make.Run(["--only", "nope"], plan, o));
         Assert.Contains("unknown stage(s): nope", o.ToString());
-        Assert.Equal(2, Make.Main(["--bogus"], plan, new StringWriter()));
+        Assert.Equal(2, Make.Run(["--bogus"], plan, new StringWriter()));
     }
 
     [Fact]
@@ -255,13 +255,13 @@ public class PipelineTests : IDisposable
         using var child = System.Diagnostics.Process.Start(psi)!;
         Put(".stamps/make.lock", child.Id.ToString());
         var o = new StringWriter();
-        Make.Main(["--status"], plan, o);
+        Make.Run(["--status"], plan, o);
         child.StandardOutput.ReadToEnd();
         child.WaitForExit();
         // either it was still alive (reported) or it had already exited (stale lock ignored)
         Assert.True(o.ToString().Contains("MAKE RUNNING") || o.ToString().Contains("STALE STAGES: 1"), o.ToString());
         o = new StringWriter();
-        Make.Main(["--status"], plan, o); // the child is gone: the lock is stale
+        Make.Run(["--status"], plan, o); // the child is gone: the lock is stale
         Assert.Contains("STALE STAGES: 1", o.ToString());
     }
 

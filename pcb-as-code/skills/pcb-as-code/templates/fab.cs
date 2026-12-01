@@ -286,7 +286,7 @@ public static class FabCheck
 /// job file stamp the clock), so two exports of the same copper hash the
 /// same. The zip (it carries file times) and PDFs (drill maps: documentation,
 /// with dated metadata) are not hashed. Export compares a new manifest with
-/// the one committed at HEAD and refuses to change the fab output of a
+/// the one committed at HEAD and the one in place, and refuses to change the fab output of a
 /// revision that was ordered.
 public sealed record FabManifest(string Board, string Rev, string Date, bool Ordered, IReadOnlyDictionary<string, string> Files)
 {

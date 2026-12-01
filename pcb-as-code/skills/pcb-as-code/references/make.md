@@ -62,6 +62,12 @@ dotnet run pcb/tools/make.cs -- --only route-main | --force verify | --no-downst
 - **Outputs name exactly what the tool writes,** so the next stage's
   inputs can match them. `--list` shows each stage's resolved inputs and
   the stages it runs after. Check it after editing stages.cs.
+- **One writer per file.** A file one stage outputs and another rewrites
+  (export re-running DRC into route's `<board>-drc.json`, a refill saving
+  the generator's `.kicad_pro`) reads as a hand edit on the next run, and
+  the first stage re-runs forever. Give the second writer its own file.
+  The test is that a second `make.cs` right after the first prints
+  `MAKE OK: 0 stage(s) run`.
 - **A stage that writes nothing** (verify, fabcheck) is still worth a
   stamp: it records that the gate passed on those exact inputs.
 - **Anything else that gates belongs here too.** A SPICE check

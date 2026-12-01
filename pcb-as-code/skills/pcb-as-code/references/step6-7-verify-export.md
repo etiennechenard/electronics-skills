@@ -24,10 +24,13 @@ Exit non-zero on any problem; print `TOTAL PROBLEMS: n`.
 
 Export proceeds only when all of these hold:
 - **DRC is clean,** or starved-thermal-only. export.cs runs `Kicad.Cli.Drc`
-  on every board itself, into `pcb/build/<board>-drc.json`, rather than
-  trusting a report file. DRC only reads the board, and its zone fills
-  were saved by route.cs. A missing or old report is therefore never a
-  reason to re-route.
+  on every board itself, into its own `pcb/build/<board>-export-drc.json`,
+  rather than trusting a report file. DRC only reads the board, and its
+  zone fills were saved by route.cs. A missing or old report is therefore
+  never a reason to re-route. Keep the report's name separate from
+  route.cs's `<board>-drc.json`: that file is a route stage's output, and a
+  rewrite from export reads to make.cs as a hand edit, re-running every
+  route stage on each run.
 - **verify passes.**
 - **`fabcheck.cs` reports `FAB PROBLEMS: 0`.** That needs `fab.json`
   checked within 90 days, so re-fetch the fab's page before ordering.
@@ -45,15 +48,26 @@ their own; export re-running them is a cheap double check.)
 files are hashed with their date lines dropped
 (`%TF.CreationDate`, `; #@! TF.CreationDate`, `G04 Created by … date`,
 `; DRILL file … date`), so the hash follows the content, not the clock.
-Before writing anything, export compares with the manifest committed at
-HEAD (`git show HEAD:pcb/gerbers/<board>/manifest.json`):
-- same revision letter, `Ordered` true, and different fab hashes: **refuse**
-  (`rev F was ordered: bump the board's Revision in design.cs`);
-- same letter, not ordered, and different hashes: **warn** (`rev F changed
-  since its last export: bump it if boards of it were ordered`);
-- a new letter, or no manifest at HEAD: proceed.
+Export writes each board into a scratch folder (`pcb/build/export/<board>/`)
+first. It then compares that folder's manifest with two others: the one
+committed at HEAD (`git show HEAD:pcb/gerbers/<board>/manifest.json`), and
+the one already in place, which covers an export that is not committed yet.
+- Same revision letter, `Ordered` true (now or in either manifest), and
+  different fab hashes: **refuse** (`rev F was ordered: bump the board's
+  Revision in design.cs`). Nothing is written.
+- Same letter, not ordered, and different hashes: **warn** (`rev F changed
+  since its last export: bump it if boards of it were ordered`).
+- A new letter, or no manifest: proceed.
 
-Set `Ordered = true` in design.cs in the commit that records the order.
+When the new manifest equals the one in place, the folder is left alone, so
+an export of unchanged boards leaves no diff (the gerbers' dates included).
+Otherwise the scratch folder replaces it whole. Renders and schematic PDFs
+are kept the same way: they are replaced only when their content changes,
+with date lines ignored (`FabManifest.ContentHash`).
+
+Set `Ordered = true` in design.cs in the commit that records the order. A
+test of the guard leaves an ordered manifest in place: delete it (or
+`git checkout` the folder) after the test.
 
 Then:
 

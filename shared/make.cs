@@ -22,4 +22,4 @@
 using Pipeline;
 
 var here = (string)AppContext.GetData("EntryPointFileDirectoryPath")!;
-return Make.Main(args, Stages.Plan(here));
+return Make.Run(args, Stages.Plan(here));
