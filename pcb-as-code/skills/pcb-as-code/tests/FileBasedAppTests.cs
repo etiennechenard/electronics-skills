@@ -176,6 +176,61 @@ public class FileBasedAppTests : IDisposable
         Assert.Contains("cannot keep the copper", stderr);
     }
 
+    [Fact]
+    public async Task GenPinsAndFwtest_writeTheHeaderOnceAndGateOnTheTestSummary()
+    {
+        if (!DotnetOnPath())
+            return;
+        var pcb = Path.Combine(_dir, "pcb");
+        var tools = Path.Combine(pcb, "tools");
+        Directory.CreateDirectory(Path.Combine(pcb, "lib"));
+        Directory.CreateDirectory(tools);
+        foreach (var f in new[] { "sexpr.cs", "design.cs", "pipeline.cs", "firmware.cs", "pio.cs", "gen_pins.cs", "fwtest.cs" })
+            File.Copy(Tool(f), Path.Combine(tools, f));
+        File.WriteAllText(Path.Combine(pcb, "lib", "proj.kicad_sym"), FirmwareTests.Lib);
+        File.WriteAllText(Path.Combine(pcb, "sym-lib-table"),
+            "(sym_lib_table (version 7)\n  (lib (name \"proj\")(type \"KiCad\")(uri \"${KIPRJMOD}/lib/proj.kicad_sym\")(options \"\")(descr \"\")))\n");
+        var design = Path.Combine(tools, "design.cs");
+        File.WriteAllText(design, File.ReadAllText(design).Replace("        Flag(1, \"VIN\"),",
+            "        Make(\"U1\", \"proj:MCU\", \"MCU\", null, new Dictionary<string, string> { [\"1\"] = \"MCU_LED\", [\"5\"] = \"GND\" }),\n        Flag(1, \"VIN\"),"));
+        var genPins = Path.Combine(tools, "gen_pins.cs");
+        var header = Path.Combine(_dir, "firmware", "include", "pins.h");
+
+        var (rc, stdout, stderr) = await Run(genPins);
+        Assert.True(rc == 0, $"gen_pins.cs exited {rc}\nstdout: {stdout}\nstderr: {stderr}");
+        Assert.Contains("PIN PROBLEMS: 0", stdout);
+        Assert.Contains("#define PIN_LED PA0", File.ReadAllText(header));
+        (rc, stdout, _) = await Run(genPins);
+        Assert.Equal(0, rc);
+        Assert.Contains("unchanged", stdout);
+
+        // a rule naming a net that does not exist is a problem, and no header is written
+        File.WriteAllText(genPins, File.ReadAllText(genPins).Replace("Arrays = [],", "Arrays = [\"DIO\"],"));
+        (rc, stdout, _) = await Run(genPins);
+        Assert.Equal(1, rc);
+        Assert.Contains("array DIO: no net", stdout);
+        Assert.Contains("PIN PROBLEMS: 1", stdout);
+
+        // fwtest runs the project's own test command and reads its summary
+        var fwtest = Path.Combine(tools, "fwtest.cs");
+        var script = Path.Combine(_dir, "firmware", OperatingSystem.IsWindows() ? "t.bat" : "t.sh");
+        void Script(string line) => File.WriteAllText(script, OperatingSystem.IsWindows()
+            ? $"@echo off\r\necho {line}\r\n" : $"#!/bin/sh\necho \"{line}\"\n");
+        Script("core: 12 checks, 0 failures");
+        string[] cmd = OperatingSystem.IsWindows() ? [script] : ["sh", script];
+        (rc, stdout, stderr) = await Run(fwtest, cmd);
+        Assert.True(rc == 0, $"fwtest.cs exited {rc}\nstdout: {stdout}\nstderr: {stderr}");
+        Assert.Contains("FIRMWARE TEST PROBLEMS: 0", stdout);
+        Script("core: 12 checks, 2 failures");
+        (rc, stdout, _) = await Run(fwtest, cmd);
+        Assert.Equal(1, rc);
+        Assert.Contains("FIRMWARE TEST PROBLEMS: 2", stdout);
+        Script("built, nothing run");
+        (rc, stdout, _) = await Run(fwtest, cmd);
+        Assert.Equal(1, rc);
+        Assert.Contains("no test summary found", stdout);
+    }
+
     /// The tool next to the templates: templates/ in the plugin, the
     /// tests' parent folder in a project.
     private static string Tool(string file)

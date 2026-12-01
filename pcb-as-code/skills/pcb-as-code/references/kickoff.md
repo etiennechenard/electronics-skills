@@ -1,8 +1,19 @@
 # Step 0 — kickoff: interrogate, structure, document
 
+Starting from nothing? Run `/project-as-code`. It checks the tools, writes
+`docs/brief.md` and calls this kickoff. Run this page directly only to add
+pcb-as-code to an existing repository.
+
 New projects start with a short interrogation, then a mechanical scaffold —
 before any design work. (For a large build, a formal work-order/blueprint
 flow can run first; this is the hardware-specific minimum.)
+
+## From a brief
+
+When `docs/brief.md` exists (`references/brief.md` has its format), take the
+answers from its Project, Boards, Interfaces, Power, Off-board parts, Fab,
+Enclosure, Firmware and Simulation sections, and ask only what is `TBD` or
+missing. Record them in docs/design.md as below; the brief is not updated.
 
 ## Interrogate
 
@@ -20,6 +31,8 @@ Ask the user, record the answers in docs/design.md. Pin down, in this order:
    mask colour: some limits depend on it); assembly wanted? SMD-only
    panels? impedance-controlled nets for RF?
 7. Firmware: which MCU and interfaces; a host-testable protocol core?
+   (The firmware-as-code kickoff asks the rest: framework, budget,
+   programming.)
 8. Simulation: which sections are behavior-critical enough to SPICE before
    the design freezes (analog paths, power, precision references, and the
    power-up sequencing / timing of digital sections)?
@@ -34,13 +47,13 @@ Create the repository layout (see `project-structure.md`), then:
   - copy `templates/*.cs` into `pcb/tools/`;
   - copy `tests/` into `pcb/tools/tests/`.
 - **Rewrite the csproj for the project's layout.** The copied suite's
-  csproj compiles the libraries by relative path: ten explicit
+  csproj compiles the libraries by relative path: twelve explicit
   `..\templates\<name>.cs` `Compile Include` entries, the plugin's own
   layout. With the templates flat in `pcb/tools/`, they become
   `..\sexpr.cs`, `..\design.cs`, and so on. Never use a bare `..\*.cs`
   glob: it would also compile the entry files' top-level statements
-  (smoke.cs, fabcheck.cs, make.cs, route.cs, export.cs and the
-  project's tools).
+  (smoke.cs, fabcheck.cs, make.cs, route.cs, export.cs, gen_pins.cs,
+  fwtest.cs, fwbuild.cs and the project's tools).
 - **Set up the pipeline.**
   - Edit `pcb/tools/stages.cs` to the project's boards: one gen and one
     route stage per board, plus verify, fab and export. The file is the
@@ -48,6 +61,10 @@ Create the repository layout (see `project-structure.md`), then:
   - `route.cs` and `export.cs` are complete tools: they work for any
     board in `design.cs`. Edit them only for project specifics, such as
     GND stitching in route.cs's `Done`, or extra review outputs in export.
+  - The firmware templates (`firmware.cs`, `pio.cs`, `gen_pins.cs`,
+    `fwtest.cs`, `fwbuild.cs`) belong to the firmware-as-code skill, whose
+    kickoff sets them up. A project with no firmware deletes the three
+    entry files and keeps the libraries (the suite compiles them).
   - Add `pcb/.stamps/` and `pcb/build/` to `.gitignore`.
   - `dotnet run pcb/tools/make.cs -- --list` shows the stages with their
     resolved inputs. `references/make.md` explains them.

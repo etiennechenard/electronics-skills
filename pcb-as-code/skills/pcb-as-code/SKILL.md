@@ -1,11 +1,13 @@
 ---
 name: pcb-as-code
-description: Build hardware design-as-code — KiCad 10+ schematics and PCBs generated from a C# design.cs single source of truth, pin-verified, autorouted with FreeRouting, ERC/DRC-gated and exported for fab, with tooling as .NET 10 file-based apps (dotnet run tool.cs) in pcb/tools. Use to start a hardware/PCB project on this pattern or to work in one (generated .kicad_sch/.kicad_pcb) — adding parts or nets, regenerating, rerouting, verifying, fab export.
+description: Build hardware design-as-code — KiCad 10+ schematics and PCBs generated from a C# design.cs single source of truth, pin-verified, autorouted with FreeRouting, ERC/DRC-gated and exported for fab, with tooling as .NET 10 file-based apps (dotnet run tool.cs) in pcb/tools. Use to work in a hardware/PCB project on this pattern (generated .kicad_sch/.kicad_pcb) — adding parts or nets, regenerating, rerouting, verifying, fab export — or to add it to an existing repository. For a new project, start with /project-as-code; firmware is the firmware-as-code skill.
 ---
 
 # pcb-as-code
 
 **The design lives in code; KiCad files are build outputs.** One source file holds every part, footprint and net; generators write the libraries, schematics and placed boards from it; FreeRouting puts copper on; a verifier cross-checks every pin against the source; an exporter refuses anything not clean. Proven end to end on a multi-board RF instrument. New projects copy the tested templates below and write their own generators on top — one entry file per stage in `pcb/tools/`: `gen_lib.cs`, `gen_schematics.cs`, `gen_<board>.cs`, `route.cs`, `verify.cs`, `export.cs`.
+
+**Starting a new project? Run `/project-as-code` first.** It checks the tools, writes the project brief and runs this skill's kickoff (and firmware-as-code's, 3dpart-as-code's) from it. This skill's own kickoff runs alone only to add pcb-as-code to an existing repository.
 
 This file is the map; read the reference named for the stage you are working (paths relative to this file).
 
@@ -22,7 +24,7 @@ This file is the map; read the reference named for the stage you are working (pa
 
 | Step | Produces | Gate | Read |
 |---|---|---|---|
-| 0. kickoff | interrogation, repo layout, templates copied, design.cs skeleton, fab.json, docs skeletons | smoke + unit tests pass | `references/kickoff.md` |
+| 0. kickoff | interrogation (from `docs/brief.md` when /project-as-code wrote one), repo layout, templates copied, design.cs skeleton, fab.json, docs skeletons | smoke + unit tests pass | `references/kickoff.md` |
 | 1. design.cs | the single source of truth | design tests extended | `references/step1-design.md` |
 | 2. gen_lib | project symbol/footprint libraries | kicad-cli upgrade clean | `references/step2-3-libraries-schematics.md` |
 | 3. gen_schematics | one .kicad_sch per board | ERC 0/0 + drawing self-checks | `references/step2-3-libraries-schematics.md` |
@@ -31,7 +33,7 @@ This file is the map; read the reference named for the stage you are working (pa
 | 6. verify | pin-parity vs design.cs | `TOTAL PROBLEMS: 0` | `references/step6-7-verify-export.md` |
 | 7. export | gerbers, drill, pos, BOM, renders, fab manifest | runs DRC itself; refuses dirty boards, `FAB PROBLEMS` > 0, and changed fab output of an ordered revision | `references/step6-7-verify-export.md` |
 | make | every stale stage above, in order, then the case downstream | each stage's own gate; `--status` = `STALE STAGES: 0` | `references/make.md` |
-| 8. firmware + docs | PlatformIO firmware, docs complete | native host tests | `references/step8-firmware-docs.md` |
+| 8. firmware + docs | the firmware-as-code skill: `pins.h` from design.cs, native tests, `pio run` in budget; docs complete | `PIN`, `FIRMWARE TEST`, `FIRMWARE BUILD PROBLEMS: 0` | the `firmware-as-code` skill (`${CLAUDE_PLUGIN_ROOT}/skills/firmware-as-code/`); `references/step8-firmware-docs.md` |
 | review | multi-wave fresh-eyes sweep of docs, source, schematics, boards | fixes in source, regenerated, gates re-run | the `hw-review` skill (`${CLAUDE_PLUGIN_ROOT}/skills/hw-review/`) |
 
 **Review** is the deep pass the gates cannot be (datasheet conformance, docs↔design↔board consistency, enclosure, renders): run `hw-review` once the schematics generate clean (a wrong pin found before routing saves a re-route), after step 8 before ordering with a budget ≥ 6, and after any large change — it takes several waves to find everything.
@@ -47,7 +49,7 @@ This file is the map; read the reference named for the stage you are working (pa
 | Specctra DSN | kicad-cli has NO DSN export — `dsn.cs` writes it |
 | FreeRouting | 1.4.5.1 known-good default: `C:\tools\freerouting-1.4.5.1\freerouting-1.4.5.1.jar`, Java 17+ at `C:\tools\jdk-25.0.4.1+1-jre\bin\java.exe` (defaults in `specctra.cs`; `Route(java:, jar:)` overrides). 2.x takes the same CLI (2.5 needs Java 25) |
 | .NET SDK | 10.0.401 |
-| PlatformIO | `pio run`; native host tests in `firmware/test/native` |
+| PlatformIO | `pio run`; the installer leaves pio off PATH (`~/.platformio/penv/Scripts/pio.exe`), `Pio.Find` looks there; run through `fwtest.cs` / `fwbuild.cs` |
 
 ## Templates (`templates/`, shipped, tested)
 
@@ -68,6 +70,7 @@ This file is the map; read the reference named for the stage you are working (pa
 | `make.cs` | the entry: `dotnet run pcb/tools/make.cs [-- --status \| --dry-run \| --list \| --only a,b \| --force a,b\|all]` |
 | `stages.cs` | the project's stage list (project-owned after kickoff): gen/route per board, verify, fab, export, `Downstream` = the case |
 | `smoke.cs` | proves the include path: `dotnet run pcb/tools/smoke.cs` |
+| `firmware.cs`, `pio.cs`, `gen_pins.cs`, `fwtest.cs`, `fwbuild.cs` | the firmware-as-code skill's: the pin header from design.cs, the native tests and the build as gates (see that skill) |
 
 The xUnit suite in `tests/` compiles the templates directly (live kicad-cli tests early-return as passed when KiCad is absent): `dotnet test "${CLAUDE_PLUGIN_ROOT}/skills/pcb-as-code/tests"`. Kickoff copies templates and tests into the project.
 
@@ -90,5 +93,6 @@ The xUnit suite in `tests/` compiles the templates directly (live kicad-cli test
 |---|---|
 | `references/make.md` | regenerating: make.cs, stages.cs, stamps, the Stop hook |
 | `references/project-structure.md` | repository layout, AGENTS.md convention |
+| `references/brief.md` | the project brief `/project-as-code` writes, and which kickoff reads which section |
 | `references/fabrication.md` | choosing the fab, fetching its limits into fab.json, the fab checks |
 | `references/dotnet-conventions.md` | writing the C# file-based apps |

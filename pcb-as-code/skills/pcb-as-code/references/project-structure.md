@@ -13,7 +13,9 @@
 │                        sections (referenced from design.md)
 ├── firmware/            PlatformIO project (PlatformIO is the external
 │                         tool; the firmware is a first-class deliverable,
-│                         not a generated build output like pcb/)
+│                         not a generated build output like pcb/), except
+│                         include/pins.h: generated from design.cs by
+│                         gen_pins.cs, committed (firmware-as-code)
 └── pcb/
     ├── *.kicad_sch|pcb|pro   build outputs (committed, regenerated)
     ├── fab.json              the fab's limits, fetched from its capability page
@@ -63,7 +65,10 @@ the design lives in code and the KiCad files are generated build outputs.
   fab output.
 - Fabricator: its limits are `pcb/fab.json` (fetched from its capability
   page), held by `fabcheck.cs`; the choice and its reasons in docs/fab.md.
-- Firmware: PlatformIO (`firmware/`), native host tests in firmware/test/native.
+- Firmware: PlatformIO (`firmware/`), the firmware-as-code workflow. Pins come
+  from `pcb/tools/gen_pins.cs` into `firmware/include/pins.h` (generated,
+  committed): never type a pin in C. The native tests and `pio run` are
+  make.cs stages.
 - **Reviews (docs, schematics, boards) run as the pcb-as-code `hw-review` sweep:** waves of read-only reviewer agents, triaged by the session; confirmed fixes land in `design.cs`, a generator or the docs, and the boards are regenerated (never hand-edited) with the gates re-run before the next wave. Run it before a fab order and after any large change.
 ```
 

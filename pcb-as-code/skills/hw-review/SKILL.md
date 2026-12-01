@@ -18,7 +18,7 @@ Runs on ZCode (`hw-reviewer-glm` shards) and Claude Code (`hw-reviewer-claude` s
 |---|---|
 | One suspicious net or schematic section checked | the session itself — read `design.cs` and the datasheet |
 | The mechanical gates (ERC, pin parity, DRC, fab limits) | the pipeline's gates (`verify.cs`, `fabcheck.cs`) |
-| A design reviewed before any code exists | the pcb-as-code kickoff interrogation (`${CLAUDE_PLUGIN_ROOT}/skills/pcb-as-code/references/kickoff.md`) |
+| A design reviewed before any code exists | `/project-as-code` (a new project's interrogation and brief), or the pcb-as-code kickoff for an existing repository (`${CLAUDE_PLUGIN_ROOT}/skills/pcb-as-code/references/kickoff.md`) |
 
 Firmware is in scope (an authored surface), but its native host tests are the primary instrument.
 

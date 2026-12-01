@@ -54,6 +54,28 @@ public static class Stages
                 Inputs = ["pcb/fab.json", "pcb/example.kicad_pcb", "pcb/example.kicad_pro"],
                 Gate = @"FAB PROBLEMS: 0\b",
             },
+            // Firmware (firmware-as-code): uncomment once firmware/ exists.
+            // The pin header follows design.cs and the MCU's symbol; the
+            // tests and the build follow every firmware source. A test
+            // script that builds into the source tree lists that folder as
+            // an output (outputs are never inputs); pio's .pio is skipped.
+            // new("pins", "pcb/tools/gen_pins.cs")
+            // {
+            //     Inputs = ["pcb/lib/**", "pcb/sym-lib-table"],
+            //     Outputs = ["firmware/include/pins.h"],
+            //     Gate = @"PIN PROBLEMS: 0\b",
+            // },
+            // new("fw-test", "pcb/tools/fwtest.cs")
+            // {
+            //     Inputs = ["firmware/platformio.ini", "firmware/src/**", "firmware/lib/**", "firmware/include/**", "firmware/test/**"],
+            //     Gate = @"FIRMWARE TEST PROBLEMS: 0\b",
+            // },
+            // new("fw-build", "pcb/tools/fwbuild.cs")
+            // {
+            //     Inputs = ["firmware/platformio.ini", "firmware/src/**", "firmware/lib/**", "firmware/include/**"],
+            //     Gate = @"FIRMWARE BUILD PROBLEMS: 0\b",
+            //     Cost = Cost.Slow,
+            // },
             new("export", "pcb/tools/export.cs")
             {
                 Inputs = ["pcb/*.kicad_sch", "pcb/*.kicad_pcb", "pcb/*.kicad_pro", "pcb/lib/**"],

@@ -27,6 +27,8 @@
     <Compile Include="..\templates\dsn.cs" Link="dsn.cs" />
     <Compile Include="..\templates\fab.cs" Link="fab.cs" />
     <Compile Include="..\templates\router.cs" Link="router.cs" />
+    <Compile Include="..\templates\firmware.cs" Link="firmware.cs" />
+    <Compile Include="..\templates\pio.cs" Link="pio.cs" />
     <Compile Include="..\templates\pipeline.cs" Link="pipeline.cs" />
     <Compile Include="..\templates\stages.cs" Link="stages.cs" />
   </ItemGroup>

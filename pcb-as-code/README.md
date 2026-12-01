@@ -7,12 +7,13 @@ file-based apps (`dotnet run tool.cs`)**.
 
 ## What the workflow is
 
-**Starting a project:** with the plugin installed, open the destination
-folder — the (empty) directory that will hold the repository — as the
-working directory in ZCode or Claude Code, and type `/pcb-as-code`
-(equivalently, just describe the hardware project you want: the skill
-also triggers from its description). The agent runs the whole setup
-there — the kickoff, the repository scaffold and the docs skeletons.
+**New project? Run `/project-as-code` first; it sets this plugin up.**
+Install the project-as-code plugin, open the destination folder (the empty
+directory that will hold the repository) in ZCode or Claude Code, and type
+`/project-as-code`. It checks the tools, installs the plugins the project
+needs, asks one set of questions into `docs/brief.md`, and runs this
+plugin's kickoffs (pcb-as-code, firmware-as-code) from it. `/pcb-as-code`
+on its own adds the workflow to an existing repository.
 
 A new project starts with a short kickoff (step 0): a requirements
 interrogation that structures the repository and deploys the docs
@@ -75,12 +76,22 @@ unasked — the workflow itself stays documented once, in the skill.
     │   │                    stamps, WriteIfChanged (shared with 3dpart-as-code)
     │   │     make.cs        dotnet run pcb/tools/make.cs [-- --status|--dry-run|--list]
     │   │     stages.cs      the project's stage list (an example to edit)
+    │   │     firmware.cs    firmware-as-code: the MCU's pin map (design.cs +
+    │   │                    its symbol) and pins.h
+    │   │     pio.cs         pio lookup and runner, size and test-summary parsers
+    │   │     gen_pins.cs    dotnet run gen_pins.cs: firmware/include/pins.h
+    │   │     fwtest.cs      the native tests as a gate
+    │   │     fwbuild.cs     pio run with a flash/RAM budget
     │   │     smoke.cs       dotnet-run proof of the #:include path
     │   └── tests/           xUnit suite compiling the templates directly:
     │                        synthetic boards, live kicad-cli integration tests
     │                        (they early-return, reporting as passed, when KiCad is
     │                        absent) and dotnet-run tests of smoke.cs and
     │                        fabcheck.cs in either layout
+    ├── firmware-as-code/    the firmware tied to the design (its own skill;
+    │   ├── SKILL.md         templates in pcb-as-code's templates/):
+    │   └── references/      kickoff, pins (the header's rules), pipeline
+    │                        (the stages), bring-up
     └── hw-review/           the multi-wave review sweep (its own skill,
                              runs on ZCode and Claude Code):
          ├── SKILL.md        routing: non-negotiables, when not to use
