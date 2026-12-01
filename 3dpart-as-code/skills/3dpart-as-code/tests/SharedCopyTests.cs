@@ -14,6 +14,7 @@ public class SharedCopyTests
     [InlineData("tests", "PipelineTests.cs")]
     [InlineData("tests", "SharedCopyTests.cs")]
     [InlineData("../../hooks", "stale-status.sh")]
+    [InlineData("references", "brief.md")]
     public void TheSkillsCopyMatchesShared(string folder, string file)
     {
         var shared = FindUp("shared", file);

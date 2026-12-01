@@ -11,6 +11,7 @@ fails when one drifts.
 | `make.cs` | the same two `templates/` folders |
 | `PipelineTests.cs`, `SharedCopyTests.cs` | the same two skills' `tests/` |
 | `stale-status.sh` | `pcb-as-code/hooks/`, `3dpart-as-code/hooks/` |
+| `brief.md` | the two skills' `references/`, and `project-as-code/skills/project-as-code/references/` (its suite checks that copy) |
 
 To change one, edit it here and then copy it out:
 
@@ -18,7 +19,9 @@ To change one, edit it here and then copy it out:
 for s in pcb-as-code/skills/pcb-as-code 3dpart-as-code/skills/3dpart-as-code; do
   cp shared/pipeline.cs shared/make.cs $s/templates/
   cp shared/PipelineTests.cs shared/SharedCopyTests.cs $s/tests/
+  cp shared/brief.md $s/references/
 done
+cp shared/brief.md project-as-code/skills/project-as-code/references/
 cp shared/stale-status.sh pcb-as-code/hooks/
 cp shared/stale-status.sh 3dpart-as-code/hooks/
 ```
