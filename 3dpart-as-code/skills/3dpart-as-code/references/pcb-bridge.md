@@ -36,8 +36,14 @@ var holes = board.Footprints.SelectMany(f => f.Pads)
 - **Make the numbers parameters**: `new Param("board.w", w, Source:
   Source.Derived, Ref: "controller.kicad_pcb Edge.Cuts")`, mounting holes,
   connector centres. Scripts never read the board.
-- **Inputs**: list the board files in `Model.Inputs`
-  (`"../pcb/controller.kicad_pcb"`): an edited board makes the build stale.
+- **Inputs.** List the board files in `Model.Inputs`
+  (`"../pcb/controller.kicad_pcb"`). An edited board then makes the build
+  stale (by content: a re-saved board with the same bytes does not). The
+  pcb tools part.cs `#:include`s, such as `case.cs` and the design
+  constants, are followed automatically. Add the same board files to the
+  build stage's inputs in `mech/tools/stages.cs`. The board pipeline's
+  `make.cs` runs this one downstream (`make.md`), so one
+  `dotnet run pcb/tools/make.cs` covers board and case.
 - Where pcb-as-code's `design.cs` holds the number (a slot width, a panel
   constant in a library file), include it instead and use the constant —
   the design wins over its outputs. A constant that only lives in an entry

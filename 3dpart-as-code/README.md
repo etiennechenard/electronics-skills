@@ -58,6 +58,9 @@ Then:
 ## What's in the plugin
 
 ```
+├── hooks/
+│   ├── hooks.json               Stop hook: list the case pipeline's stale stages
+│   └── stale-status.sh          (quiet when pcb/tools/make.cs covers them)
 ├── agents/
 │   ├── part-reviewer-claude.md  the sweep's read-only reviewer twins (identical
 │   └── part-reviewer-glm.md     bodies; each harness's cheap model, no write
@@ -77,7 +80,10 @@ Then:
     │   │                    exports, the venv runner
     │   │     stl.cs         STL read/write + mesh checks, envelope, overhang
     │   │     raster.cs      dependency-free renderer → PNG
-    │   │     checks.cs      the DIM / MESH / FIT / staleness gates
+    │   │     checks.cs      the DIM / MESH / FIT / staleness gates (content hashes
+    │   │                    against build/inputs.json)
+    │   │     pipeline.cs make.cs stages.cs   the incremental runner shared with
+    │   │                    pcb-as-code: dotnet run mech/tools/make.cs
     │   │     partedit.cs   find and rewrite numeric literals in part.cs
     │   │     paramsheet.cs the params.xlsx writer / reader (ClosedXML)
     │   │     pac.py         the build123d helper (body, probes, coupons,

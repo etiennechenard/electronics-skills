@@ -14,7 +14,7 @@ This file is the map; read the reference named for the stage you are working (pa
 1. **`part.cs` is the single source of truth.** Every number lives there: parameters (with tolerance, source and whether critical), named fits (press, snug, slip, loose — gap per side), bodies and their print orientation, expected dimensions, clearances and sweeps, the measurement sheet, the printer envelope. `build.cs` writes it to `build/params.json`.
 2. **Geometry scripts hold no numbers.** `parts/<name>.py` reads `params.json` through `pac.py`, builds its bodies in assembly coordinates, registers them, probes the features part.cs expects, and calls `pac.finish()`. A literal dimension in a script is a bug (0, 1, 2 and ±1 as arithmetic are fine; a probe window's pads are the one exception — they place a measuring box, they never size the part).
 3. **Regenerate, never hand-edit the outputs.** Opening the STEP in Fusion 360 (or any CAD) to LOOK is encouraged; a change made there is lost on the next build. Lasting changes go into `part.cs` or a script.
-4. **Every stage gates**: build OK → `DIM PROBLEMS: 0` → `MESH PROBLEMS: 0` → `FIT PROBLEMS: 0` → renders → export. Every tool after build refuses a stale build; the exporter re-runs the gates and refuses anything dirty.
+4. **Every stage gates**: build OK → `DIM PROBLEMS: 0` → `MESH PROBLEMS: 0` → `FIT PROBLEMS: 0` → renders → export. Every tool after build refuses a stale build — judged by content (sha256 of every input against `build/inputs.json`, the record a good build leaves), so a git checkout that keeps the bytes is not a change; the exporter re-runs the gates and refuses anything dirty. Regenerate with `dotnet run mech/tools/make.cs`: it runs only the stale stages (`references/make.md`).
 5. **Probe the solid, never echo a parameter.** A probe measures the built geometry (`probe_cyl`, `probe_extent`, the automatic bbox and volume); recording `P["hole.d"]` as a probe proves nothing.
 6. **Reproduce mode: no guessed critical number.** Every critical parameter is `Measured` or `Datasheet` with a `Ref` (measurement id, drawing), or `Derived` from those with its formula as `Ref` — the DIM gate holds it.
 7. **Tests first for the tooling:** keep the copied xUnit suite green (`dotnet test mech/tools/tests`) and extend `ModelTests` with the project's own invariants.
@@ -31,9 +31,10 @@ This file is the map; read the reference named for the stage you are working (pa
 | 5. render + coupons | PNG views (print poses, the assembly with the boards in place, open / cutaway / exploded views, numbered parameter dimensions, callouts); coupon bodies printed first; `render.cs` | read the renders | `references/step5-render-coupons.md` |
 | sheet | `mech/params.xlsx`: every number beside the renders; the user edits cells, `sheet.cs -- pull` writes them back into part.cs | `SHEET PROBLEMS: 0` / `PULL PROBLEMS: 0` | `references/step5-render-coupons.md` (the parameter sheet) |
 | 6. export | `out/`: STL + STEP per printed body, assembly.step, renders, manifest; `export.cs` | refuses stale or dirty | `references/step6-export.md` |
+| make | every stale stage above (build → check → fit → render → export), in order; `make.cs` | each stage's gate; `--status` = `STALE STAGES: 0` | `references/make.md` |
 | review | multi-wave fresh-eyes sweep of part.cs, scripts, renders, docs | fixes in the source, rebuilt, gates re-run | the `3dpart-review` skill (`${CLAUDE_PLUGIN_ROOT}/skills/3dpart-review/`) |
 
-Run order from the project root: `dotnet run mech/tools/build.cs`, `check.cs`, `fit.cs`, `render.cs`, `sheet.cs` (optional, for the user to tune numbers), `export.cs`. The user edits `mech/params.xlsx` and asks you to apply it: `dotnet run mech/tools/sheet.cs -- pull`, then rebuild (build, check, fit, render, sheet). Run `3dpart-review` before printing anything big (hours of filament) and after any large change.
+Run from the project root: `dotnet run mech/tools/make.cs` (only the stale stages; `-- --status` says what is stale and why). By hand, the order is `build.cs`, `check.cs`, `fit.cs`, `render.cs`, `sheet.cs` (optional, for the user to tune numbers), `export.cs`. The user edits `mech/params.xlsx` and asks you to apply it: `dotnet run mech/tools/sheet.cs -- pull`, then rebuild (build, check, fit, render, sheet). Run `3dpart-review` before printing anything big (hours of filament) and after any large change.
 
 ## Toolchain (this machine)
 
@@ -51,15 +52,17 @@ Run order from the project root: `dotnet run mech/tools/build.cs`, `check.cs`, `
 |---|---|
 | `partmodel.cs` | `PartModel`: `Param`, `Fit`/`Fits`, `Body` (+`BodyKind` Part/Coupon/Reference, `Up`, `Color`), `Board` (a KiCad board shown in the renders), `AssemblyView` (open / cutaway / exploded renders), `ExpectedDim`, `FitCheck`, `SweepCheck`, `Envelope`, `Measurement`, `Model` (`Validate`, `ToJson`, `Write`, `SheetMarkdown`) |
 | `part.cs` | `Part.PartDesign.Model` — the project's model; ships a worked example (L-bracket, slip-fit pin, hole coupon) |
-| `mech.cs` | `Mech`: `Layout` (every path under mech/, the build's inputs), `Python` (venv ensure, run a script, pac stages), `KiCad` (find kicad-cli, export a board's STEPs) |
+| `mech.cs` | `Mech`: `Layout` (every path under mech/, the build's inputs — following `#:include` lines, so a board project's `case.cs` counts), `Python` (venv ensure, run a script, pac stages), `KiCad` (find kicad-cli, export a board's STEPs) |
 | `stl.cs` | `Mesh`: STL read/write, `MeshCheck.Analyze` (open/non-manifold/misoriented edges, shells, degenerate, volume, overhang), `FitsEnvelope` |
 | `raster.cs` | `Raster`: software renderer → PNG (views, crease/silhouette lines, callouts, scale bar), no dependencies |
-| `checks.cs` | `Checks`: `Probes.Load`, `Gates.Dims/Sources/Outputs/Meshes/Fit/Stale/BuildOutputs`, `Gates.Report` |
+| `checks.cs` | `Checks`: `Probes.Load`, `Gates.Dims/Sources/Outputs/Meshes/Fit/Stale/BuildOutputs`, `Gates.Report`, `BuildRecord` (build/inputs.json: the inputs' hashes at a good build's start) |
 | `pac.py` | the build123d helper: `load`, `body`, `probe`, `probe_cyl`, `probe_extent`, `region`, `coupon`, `import_step`, `finish`; stages `fit` and `assembly` (assembly.step, the placed boards, the views' cut bodies) |
 | `parts/bracket.py` | the example's geometry |
 | `partedit.cs` | `PartEdit`: `Literals.Locate/SetValue/SetArgument` — find and rewrite one numeric literal in part.cs by its syntax tree (Roslyn) |
 | `paramsheet.cs` | `ParamSheet`: `Sheet.Write` (params.xlsx via ClosedXML), `Sheet.Read` (edits, problems, warnings), `Sheet.Apply` |
 | `build.cs` `check.cs` `fit.cs` `render.cs` `sheet.cs` `export.cs` | the pipeline's entry tools (`sheet.cs` generates the parameter sheet, or with `-- pull` applies it) |
+| `pipeline.cs` `make.cs` | the incremental runner shared with pcb-as-code: stages as data, content-hash stamps in `mech/.stamps/`, `dotnet run mech/tools/make.cs [-- --status \| --dry-run \| --list \| --only a,b \| --force a,b\|all]` |
+| `stages.cs` | the project's stage list (project-owned after kickoff): build, check, fit, render, export; add the board files the model shows to build's inputs |
 | `smoke.cs` | proves the include path: `dotnet run mech/tools/smoke.cs` |
 | `requirements.txt` | the pinned kernel |
 
@@ -84,6 +87,7 @@ The xUnit suite in `tests/` compiles the libraries directly and runs the example
 | File | Read when |
 |---|---|
 | `references/reproduce-mode.md` | copying an existing part: sheet, callouts, the measure loop |
+| `references/make.md` | regenerating: make.cs, stages.cs, stamps, the board pipeline handing over, the Stop hook |
 | `references/pcb-bridge.md` | an enclosure or bracket that mates with a pcb-as-code board |
 | `references/project-structure.md` | repository layout, AGENTS.md convention |
 | `references/dotnet-conventions.md` | writing the C# file-based tools |

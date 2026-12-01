@@ -59,26 +59,55 @@ public sealed record Layout(string Root)
         return new(Directory.GetCurrentDirectory());
     }
 
-    /// The template libraries that read outputs but never shape them.
-    public static readonly string[] NotInputs = ["stl.cs", "raster.cs", "checks.cs", "partedit.cs", "paramsheet.cs"];
+    /// The template libraries that read outputs but never shape them, and the
+    /// pipeline's own files (make.cs's stage list and runner).
+    public static readonly string[] NotInputs =
+        ["stl.cs", "raster.cs", "checks.cs", "partedit.cs", "paramsheet.cs", "pipeline.cs", "stages.cs"];
 
     /// Every file the outputs derive from: the C# library files in tools/
-    /// (part.cs and what it includes; entry tools — the files with a `#:sdk`
-    /// line — and NotInputs are not inputs), pac.py, the geometry scripts,
-    /// requirements.txt, and the model's extra inputs (mech-relative: board
-    /// files, imported STEPs).
+    /// and everything any tool pulls in with `#:include`, transitively — so a
+    /// file outside mech/ (the board project's case.cs) counts — less the
+    /// entry tools (the files with a `#:sdk` line) and NotInputs; then pac.py,
+    /// the geometry scripts, requirements.txt, and the model's extra inputs
+    /// (mech-relative: board files, imported STEPs).
     public IEnumerable<string> Inputs(IEnumerable<string>? extra = null)
     {
         var sep = Path.DirectorySeparatorChar;
         IEnumerable<string> Files(string dir, string pattern, SearchOption o) =>
             Directory.Exists(dir) ? Directory.EnumerateFiles(dir, pattern, o)
                 .Where(f => !f.Contains($"{sep}obj{sep}") && !f.Contains($"{sep}bin{sep}")) : [];
-        var libs = Files(Tools, "*.cs", SearchOption.TopDirectoryOnly)
-            .Where(f => !NotInputs.Contains(Path.GetFileName(f)) && !File.ReadLines(f).Any(line => line.StartsWith("#:sdk")));
+        static bool Entry(string f) => File.Exists(f) && File.ReadLines(f).Any(line => line.StartsWith("#:sdk"));
+        var libs = IncludeClosure(Files(Tools, "*.cs", SearchOption.TopDirectoryOnly))
+            .Where(f => !NotInputs.Contains(Path.GetFileName(f)) && !Entry(f));
         return libs.Concat(Files(Tools, "*.py", SearchOption.TopDirectoryOnly))
             .Concat(Files(Parts, "*.py", SearchOption.AllDirectories))
             .Concat(File.Exists(Requirements) ? [Requirements] : [])
             .Concat((extra ?? []).Select(e => Path.GetFullPath(Path.Combine(Root, e))));
+    }
+
+    /// The files and everything their `#:include` lines name, transitively
+    /// (an include is relative to the file naming it), as full paths.
+    public static List<string> IncludeClosure(IEnumerable<string> files)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var order = new List<string>();
+        var todo = new Queue<string>(files.Select(f => Path.GetFullPath(f)));
+        while (todo.Count > 0)
+        {
+            var f = todo.Dequeue();
+            if (!seen.Add(f))
+                continue;
+            order.Add(f);
+            if (!File.Exists(f))
+                continue;
+            foreach (var line in File.ReadLines(f))
+            {
+                var t = line.TrimStart();
+                if (t.StartsWith("#:include ", StringComparison.Ordinal))
+                    todo.Enqueue(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(f)!, t["#:include ".Length..].Trim())));
+            }
+        }
+        return order;
     }
 }
 

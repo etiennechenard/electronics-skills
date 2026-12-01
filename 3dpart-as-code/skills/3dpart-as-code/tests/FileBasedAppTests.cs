@@ -38,6 +38,29 @@ public class FileBasedAppTests : IDisposable
     }
 
     [Fact]
+    public async Task Make_runsTheTemplateChainOnceThenNothing()
+    {
+        if (!DotnetOnPath() || Pac() is null)
+            return;
+        var mech = Scaffold();
+        var make = Path.Combine(mech, "tools", "make.cs");
+        var (rc, o, e) = await Run(make);
+        Assert.True(rc == 0, $"make: {o}{e}");
+        foreach (var s in new[] { "build", "check", "fit", "render", "export" })
+            Assert.Contains($"ok: {s}", o);
+        // the stages' outputs do not make each other stale
+        (rc, o, e) = await Run(make, "--status");
+        Assert.True(rc == 0, $"make --status: {o}{e}");
+        Assert.Contains("STALE STAGES: 0", o);
+        (_, o, _) = await Run(make);
+        Assert.Contains("MAKE OK: 0 stage(s) run", o);
+        File.AppendAllText(Path.Combine(mech, "parts", "bracket.py"), "\n# edited\n");
+        (_, o, _) = await Run(make, "--status");
+        Assert.Contains("STALE: build (mech/parts/bracket.py changed) [slow]", o);
+        Assert.Contains("STALE: export (after build)", o);
+    }
+
+    [Fact]
     public async Task Example_goesThroughEveryGate_andEachBreakIsCaught()
     {
         if (!DotnetOnPath() || Pac() is null)
@@ -79,8 +102,12 @@ public class FileBasedAppTests : IDisposable
         foreach (var f in new[] { "bracket.stl", "pin.stl", "hole-coupon.stl", "bracket.step", "assembly.step", "manifest.json" })
             Assert.True(File.Exists(Path.Combine(mech, "out", f)), f);
 
-        // a stale build: the geometry script changed after the build
+        // a touch is not a change (a git checkout that keeps the bytes)...
         File.SetLastWriteTimeUtc(Path.Combine(mech, "parts", "bracket.py"), DateTime.UtcNow);
+        (rc, o, _) = await Tool(mech, "check");
+        Assert.DoesNotContain("STALE PROBLEMS", o);
+        // ...an edit is: the geometry script changed after the build
+        File.AppendAllText(Path.Combine(mech, "parts", "bracket.py"), "\n# edited after the build\n");
         (rc, o, _) = await Tool(mech, "export");
         Assert.Equal(1, rc);
         Assert.Contains("EXPORT REFUSED", o);
@@ -156,11 +183,14 @@ public class FileBasedAppTests : IDisposable
         (rc, o, e) = await Tool(mech, "render");
         Assert.True(rc == 0, $"render: {o}{e}");
 
-        // an edited board makes the build stale
+        // an edited board makes the build stale (a touch alone does not)
         File.SetLastWriteTimeUtc(Path.Combine(mech, "demo.kicad_pcb"), DateTime.UtcNow);
         (rc, o, _) = await Tool(mech, "check");
+        Assert.DoesNotContain("STALE PROBLEMS", o);
+        File.AppendAllText(Path.Combine(mech, "demo.kicad_pcb"), "\n");
+        (rc, o, _) = await Tool(mech, "check");
         Assert.Equal(1, rc);
-        Assert.Contains("is older than demo.kicad_pcb", o);
+        Assert.Contains("demo.kicad_pcb changed since the build", o);
     }
 
     [Fact]

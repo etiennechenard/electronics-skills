@@ -43,12 +43,16 @@ Create the layout (see `project-structure.md`), then:
   - the worked example a second time, as the pipeline test's fixture:
     `templates/part.cs` and `templates/parts/bracket.py` →
     `mech/tools/tests/example/` (the csproj never compiles that folder).
-- **Rewrite the csproj for the project's layout.** It compiles the eight
+- **Rewrite the csproj for the project's layout.** It compiles the ten
   libraries by relative path, `..\templates\<name>.cs` in the plugin; in
   `mech/tools/tests/` they become `..\partmodel.cs`, `..\part.cs`, and so
   on. Never a bare `..\*.cs` glob: it would also compile the entry files'
   top-level statements.
-- **Ignore the generated and local files:** `mech/.venv/`, `mech/build/`,
+- **Set up the pipeline.** `mech/tools/stages.cs` is the project's from now
+  on. Add the boards the model shows to the build stage's inputs.
+  `dotnet run mech/tools/make.cs -- --list` shows each stage's resolved
+  inputs (`make.md`).
+- **Ignore the generated and local files:** `mech/.venv/`, `mech/build/`, `mech/.stamps/`,
   `mech/params.xlsx`, `mech/~$params.xlsx`, `mech/params.tmp.xlsx`, `mech/tools/tests/bin/`, `mech/tools/tests/obj/`. `mech/out/` IS committed
   — it is what gets printed.
 - **Prove the copy** from the project root:

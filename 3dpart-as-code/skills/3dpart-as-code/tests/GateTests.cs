@@ -88,7 +88,7 @@ public class GateTests : IDisposable
     }
 
     [Fact]
-    public void Stale_flagsOldOutputsMissingOnesAndChangedParams()
+    public void Stale_judgesInputsByContentAndOutputsByTheBuildsStart()
     {
         var m = Model();
         Temp(L.Tools, "part.cs", "// model");
@@ -97,14 +97,25 @@ public class GateTests : IDisposable
         Temp(L.Parts, "box.py", "# geometry");
         m.Write(L.Params);
         var out1 = Temp(L.Build, "box.step", "x");
+        Assert.Contains("no record of a good build", Assert.Single(Gates.Stale(m, L, [out1])));
+        var started = DateTime.UtcNow.AddMinutes(-1);
+        new BuildRecord(started, BuildRecord.Hash(L, L.Inputs(m.AllInputs))).Save(L);
         Assert.Empty(Gates.Stale(m, L, [out1]));
-        File.SetLastWriteTimeUtc(out1, DateTime.UtcNow.AddHours(-1));
-        Assert.Contains("is older than", Assert.Single(Gates.Stale(m, L, [out1])));
-        File.SetLastWriteTimeUtc(out1, DateTime.UtcNow.AddHours(1));
+        // a touch (a git checkout) is not a change; an edit is
+        var box = Path.Combine(L.Parts, "box.py");
+        File.SetLastWriteTimeUtc(box, DateTime.UtcNow.AddHours(1));
+        Assert.Empty(Gates.Stale(m, L, [out1]));
+        File.WriteAllText(box, "# geometry, edited");
+        Assert.Equal("parts/box.py changed since the build", Assert.Single(Gates.Stale(m, L, [out1])));
+        File.WriteAllText(box, "# geometry");
         // entry tools and reader-only libraries are not inputs
-        File.SetLastWriteTimeUtc(Path.Combine(L.Tools, "check.cs"), DateTime.UtcNow.AddHours(2));
-        File.SetLastWriteTimeUtc(Path.Combine(L.Tools, "raster.cs"), DateTime.UtcNow.AddHours(2));
+        File.WriteAllText(Path.Combine(L.Tools, "check.cs"), "#:sdk Microsoft.NET.Sdk\n// edited\n");
+        File.WriteAllText(Path.Combine(L.Tools, "raster.cs"), "// renderer, edited");
         Assert.Empty(Gates.Stale(m, L, [out1]));
+        // an output written before the build started (an old fit report or render) is stale
+        File.SetLastWriteTimeUtc(out1, started.AddMinutes(-5));
+        Assert.Contains("is older than the build", Assert.Single(Gates.Stale(m, L, [out1])));
+        File.SetLastWriteTimeUtc(out1, DateTime.UtcNow);
         Assert.Contains("missing", Assert.Single(Gates.Stale(m, L, [out1, Path.Combine(L.Build, "nope.stl")])));
         Assert.Contains("params.json differs", Assert.Single(Gates.Stale(Model(ps: [new("w", 9, Tol: 0.1)]), L, [out1])));
         var withInput = new Model
@@ -114,6 +125,32 @@ public class GateTests : IDisposable
         };
         withInput.Write(L.Params);
         Assert.Contains("input ..", Assert.Single(Gates.Stale(withInput, L, [out1])));
+    }
+
+    [Fact]
+    public void Inputs_followIncludesOutOfMech()
+    {
+        Temp(L.Tools, "part.cs", "#:include ../../pcb/tools/case.cs\n// model");
+        Temp(L.Tools, "build.cs", "#:sdk Microsoft.NET.Sdk\n#:include part.cs\n#:include stl.cs\n#:include ../../pcb/tools/board.cs\n");
+        Temp(L.Tools, "stl.cs", "// reader only");
+        Temp(L.Tools, "pipeline.cs", "// make.cs's runner");
+        var pcbTools = Path.Combine(_dir, "..", "pcb", "tools");
+        Temp(pcbTools, "case.cs", "namespace Case;");
+        Temp(pcbTools, "board.cs", "namespace Board;");
+        try
+        {
+            var names = L.Inputs().Select(Path.GetFileName).ToList();
+            Assert.Contains("part.cs", names);
+            Assert.Contains("case.cs", names);    // included by part.cs
+            Assert.Contains("board.cs", names);   // included by an entry tool
+            Assert.DoesNotContain("build.cs", names);
+            Assert.DoesNotContain("stl.cs", names);
+            Assert.DoesNotContain("pipeline.cs", names);
+        }
+        finally
+        {
+            Directory.Delete(Path.Combine(_dir, "..", "pcb"), recursive: true);
+        }
     }
 
     [Fact]

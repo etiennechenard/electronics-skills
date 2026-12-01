@@ -164,8 +164,13 @@ public static class Gates
             .Concat(m.Boards.Select(b => l.AsmStl(b.Name)))
             .Concat(m.Views.Where(v => v.Cut is not null).Select(v => l.ViewStl(v.Name, v.Cut!.Value.Body)));
 
-    /// No output older than the newest input, and params.json is what part.cs
-    /// writes now. `outputs` are the files about to be trusted.
+    /// The build is current when every input still has the content it had
+    /// when the last good build started (BuildRecord: sha256, so a git
+    /// checkout that leaves the bytes alone changes nothing), params.json is
+    /// what part.cs writes now, and every output exists and was written after
+    /// that build started (fit.json and the renders come after build.cs; one
+    /// from before the build is stale). `outputs` are the files about to be
+    /// trusted.
     public static List<string> Stale(Model m, Layout l, IEnumerable<string> outputs)
     {
         var bad = new List<string>();
@@ -174,16 +179,25 @@ public static class Gates
         var inputs = l.Inputs(m.AllInputs).ToList();
         foreach (var missing in inputs.Where(f => !File.Exists(f)))
             bad.Add($"input {Path.GetRelativePath(l.Root, missing)} missing");
-        inputs = [.. inputs.Where(File.Exists)];
-        if (inputs.Count == 0)
+        var rec = BuildRecord.Load(l);
+        if (rec is null)
+        {
+            bad.Add("no record of a good build (run build.cs)");
             return bad;
-        var newest = inputs.MaxBy(File.GetLastWriteTimeUtc)!;
-        var t = File.GetLastWriteTimeUtc(newest);
+        }
+        var now = BuildRecord.Hash(l, inputs.Where(File.Exists));
+        foreach (var (f, h) in now)
+            if (!rec.Inputs.TryGetValue(f, out var was))
+                bad.Add($"{f} is new since the build");
+            else if (was != h)
+                bad.Add($"{f} changed since the build");
+        foreach (var f in rec.Inputs.Keys.Where(f => !now.ContainsKey(f) && File.Exists(Path.Combine(l.Root, f))))
+            bad.Add($"{f} is no longer an input");
         foreach (var o in outputs)
             if (!File.Exists(o))
                 bad.Add($"{Path.GetRelativePath(l.Root, o)} missing");
-            else if (File.GetLastWriteTimeUtc(o) < t)
-                bad.Add($"{Path.GetRelativePath(l.Root, o)} is older than {Path.GetRelativePath(l.Root, newest)}");
+            else if (File.GetLastWriteTimeUtc(o) < rec.Started)
+                bad.Add($"{Path.GetRelativePath(l.Root, o)} is older than the build");
         return bad;
     }
 
@@ -194,5 +208,60 @@ public static class Gates
             Console.WriteLine($"  {p}");
         Console.WriteLine($"{gate} PROBLEMS: {problems.Count}");
         return problems.Count;
+    }
+}
+
+/// What the last good build was made from: build/inputs.json, the time the
+/// build started and the sha256 of every input (paths relative to mech/).
+/// build.cs writes it last, only when the build has no problems; a build
+/// starts by emptying build/, so a failed build leaves no record.
+public sealed record BuildRecord(DateTime Started, IReadOnlyDictionary<string, string> Inputs)
+{
+    public static string PathOf(Layout l) => Path.Combine(l.Build, "inputs.json");
+
+    /// {mech-relative path -> sha256} of existing files.
+    public static Dictionary<string, string> Hash(Layout l, IEnumerable<string> files) =>
+        files.Select(f => Path.GetFullPath(f)).Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(f => Path.GetRelativePath(l.Root, f).Replace(Path.DirectorySeparatorChar, '/'), f =>
+            {
+                using var s = File.OpenRead(f);
+                return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(s)).ToLowerInvariant();
+            }, StringComparer.OrdinalIgnoreCase);
+
+    public void Save(Layout l)
+    {
+        Directory.CreateDirectory(l.Build);
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true }))
+        {
+            w.WriteStartObject();
+            w.WriteString("started", Started.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
+            w.WriteStartObject("inputs");
+            foreach (var (k, v) in Inputs.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
+                w.WriteString(k, v);
+            w.WriteEndObject();
+            w.WriteEndObject();
+        }
+        File.WriteAllBytes(PathOf(l), ms.ToArray());
+    }
+
+    public static BuildRecord? Load(Layout l)
+    {
+        var p = PathOf(l);
+        if (!File.Exists(p))
+            return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(p));
+            var r = doc.RootElement;
+            var started = DateTime.Parse(r.GetProperty("started").GetString()!, CultureInfo.InvariantCulture,
+                DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
+            return new(started, r.GetProperty("inputs").EnumerateObject()
+                .ToDictionary(e => e.Name, e => e.Value.GetString() ?? "", StringComparer.OrdinalIgnoreCase));
+        }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentNullException)
+        {
+            return null;
+        }
     }
 }
