@@ -1,5 +1,9 @@
 # micro-cap
 
+New project? Run `/project-as-code` first; it sets this plugin up (and
+records which sections to simulate). This plugin on its own runs any
+circuit, in a project or not.
+
 A plugin for running Micro-Cap 12 (Spectrum Software) circuit simulations headlessly on Windows, installed from the `electronics-skills` plugin marketplace. Micro-Cap is a GUI circuit simulator, but it supports a batch mode (`mc12_64.exe @controlfile`) that runs analyses and writes plain-text numeric output. Claude reads the skill, writes the SPICE netlist and the batch control file, launches and polls `mc12_64.exe` from the command line, and parses the numeric results — no GUI interaction. The plugin ships no scripts or compiled tooling; the skill is the verified workflow, learned once so every session skips the traps.
 
 ## How it works
