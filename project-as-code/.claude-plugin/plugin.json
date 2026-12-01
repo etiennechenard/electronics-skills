@@ -1,0 +1,5 @@
+{
+  "name": "project-as-code",
+  "version": "0.1.0",
+  "description": "Start here for a new as-code hardware project: one interrogation written to docs/brief.md, a doctor that checks every tool the project needs (.NET 10, KiCad 10, Java + FreeRouting, PlatformIO, Python 3.12, Micro-Cap 12, VISA) and prints the fix for each one missing, the electronics-skills plugins it needs, the repository scaffold (git, .gitignore, AGENTS.md, CLAUDE.md, docs/), then the pcb-as-code, firmware-as-code and 3dpart-as-code kickoffs run from the brief, the pipelines wired together and proven green. Resumable: run it again after a restart or an install and it picks up where it stopped."
+}
