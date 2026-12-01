@@ -30,6 +30,12 @@
 It prints `EXPORT REFUSED` with the list. Fix, then re-run the chain:
 build → check → fit → render → export.
 
-`out/` is replaced whole on every export and committed: it is the
-deliverable. Units are millimetres throughout; Cura and every common slicer
+`out/` is committed: it is the deliverable. A file in it is replaced only
+when its content changes (`Deliverables.Publish` in mech.cs), files the
+build no longer makes are removed, and the manifest keeps its date when no
+file changed, so an export of an unchanged build leaves no diff. A STEP file
+is compared by `Deliverables.StepCanonical`: OpenCASCADE writes the clock
+into the header, numbers the entities and attaches an assembly's colours to
+equivalent solids in an order that changes from run to run, so those are
+ignored (the geometry and the set of colours are compared). Units are millimetres throughout; Cura and every common slicer
 read STL as mm.

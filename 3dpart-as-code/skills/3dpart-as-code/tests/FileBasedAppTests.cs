@@ -102,6 +102,22 @@ public class FileBasedAppTests : IDisposable
         foreach (var f in new[] { "bracket.stl", "pin.stl", "hole-coupon.stl", "bracket.step", "assembly.step", "manifest.json" })
             Assert.True(File.Exists(Path.Combine(mech, "out", f)), f);
 
+        // a rebuild of the same sources exports nothing new: the STEP files
+        // differ only by their timestamp and entity order, and out/ (the
+        // manifest's date included) is left as it was
+        var outBefore = Directory.GetFiles(Path.Combine(mech, "out"), "*", SearchOption.AllDirectories)
+            .Order(StringComparer.Ordinal).Select(f => (f, Convert.ToHexString(File.ReadAllBytes(f)).GetHashCode())).ToList();
+        (rc, o, e) = await Tool(mech, "build");
+        Assert.True(rc == 0, $"build: {o}{e}");
+        foreach (var s in new[] { "fit", "render", "export" })
+        {
+            (rc, o, e) = await Tool(mech, s);
+            Assert.True(rc == 0, $"{s}: {o}{e}");
+        }
+        Assert.Contains("unchanged in out", o);
+        Assert.Equal(outBefore, Directory.GetFiles(Path.Combine(mech, "out"), "*", SearchOption.AllDirectories)
+            .Order(StringComparer.Ordinal).Select(f => (f, Convert.ToHexString(File.ReadAllBytes(f)).GetHashCode())).ToList());
+
         // a touch is not a change (a git checkout that keeps the bytes)...
         File.SetLastWriteTimeUtc(Path.Combine(mech, "parts", "bracket.py"), DateTime.UtcNow);
         (rc, o, _) = await Tool(mech, "check");
