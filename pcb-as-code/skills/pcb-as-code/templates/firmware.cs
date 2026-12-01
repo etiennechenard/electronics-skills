@@ -232,10 +232,29 @@ public static class Header
             sb.Append($"#define {r.Prefix}{a}_LIST {string.Join(", ", rows.Select(x => r.Value(x.Gpio)))}\n");
         }
         var spare = map.Spare.Select(x => x.Gpio).Order(Natural.Comparer).ToList();
-        sb.Append($"\n/* GPIOs with no net: {(spare.Count == 0 ? "none" : string.Join(", ", spare.Select(g => $"{g} ({map.Ref} pin {map.Rows.First(x => x.Gpio == g).Pin})")))} */\n");
+        sb.Append('\n').Append(Wrap($"GPIOs with no net ({map.Ref} pin): " + (spare.Count == 0 ? "none"
+            : string.Join(", ", spare.Select(g => $"{g} ({map.Rows.First(x => x.Gpio == g).Pin})")))));
         sb.Append($"#define PINS_SPARE_COUNT {spare.Count}\n");
         sb.Append($"#define PINS_SPARE {string.Join(", ", spare.Select(r.Value))}\n");
         return sb.ToString();
+    }
+
+    /// A C comment, its words wrapped at 78 columns; "PA5 (15)" stays whole.
+    static string Wrap(string text)
+    {
+        var sb = new StringBuilder("/*");
+        int col = 2;
+        foreach (var word in text.Replace(" (", "\u0001(").Split(' ').Select(w => w.Replace('\u0001', ' ')))
+        {
+            if (col + 1 + word.Length > 78)
+            {
+                sb.Append("\n *");
+                col = 2;
+            }
+            sb.Append(' ').Append(word);
+            col += 1 + word.Length;
+        }
+        return sb.Append(" */\n").ToString();
     }
 
     /// Write the header when it changed; true when written.

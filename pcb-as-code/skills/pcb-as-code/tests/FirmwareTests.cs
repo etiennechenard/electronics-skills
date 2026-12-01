@@ -140,7 +140,7 @@ public class FirmwareTests : IDisposable
             #define PIN_DIO_COUNT 2
             #define PIN_DIO_LIST PA0, PA10
 
-            /* GPIOs with no net: PA2 (U1 pin 6) */
+            /* GPIOs with no net (U1 pin): PA2 (6) */
             #define PINS_SPARE_COUNT 1
             #define PINS_SPARE PA2
 

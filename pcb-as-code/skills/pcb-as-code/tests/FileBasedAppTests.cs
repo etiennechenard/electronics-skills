@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Diagnostics;
 using Xunit;
 
@@ -185,15 +186,32 @@ public class FileBasedAppTests : IDisposable
         var tools = Path.Combine(pcb, "tools");
         Directory.CreateDirectory(Path.Combine(pcb, "lib"));
         Directory.CreateDirectory(tools);
-        foreach (var f in new[] { "sexpr.cs", "design.cs", "pipeline.cs", "firmware.cs", "pio.cs", "gen_pins.cs", "fwtest.cs" })
+        foreach (var f in new[] { "sexpr.cs", "pipeline.cs", "firmware.cs", "pio.cs", "gen_pins.cs", "fwtest.cs" })
             File.Copy(Tool(f), Path.Combine(tools, f));
         File.WriteAllText(Path.Combine(pcb, "lib", "proj.kicad_sym"), FirmwareTests.Lib);
         File.WriteAllText(Path.Combine(pcb, "sym-lib-table"),
             "(sym_lib_table (version 7)\n  (lib (name \"proj\")(type \"KiCad\")(uri \"${KIPRJMOD}/lib/proj.kicad_sym\")(options \"\")(descr \"\")))\n");
-        var design = Path.Combine(tools, "design.cs");
-        File.WriteAllText(design, File.ReadAllText(design).Replace("        Flag(1, \"VIN\"),",
-            "        Make(\"U1\", \"proj:MCU\", \"MCU\", null, new Dictionary<string, string> { [\"1\"] = \"MCU_LED\", [\"5\"] = \"GND\" }),\n        Flag(1, \"VIN\"),"));
+        // its own design and rules, so the test runs the same in a project
+        // whose design.cs and gen_pins.cs are the project's
+        File.WriteAllText(Path.Combine(tools, "design.cs"), """
+            namespace Design;
+            public sealed record Comp(string Ref, string Lib, string Value, string? Fp, IReadOnlyDictionary<string, string> Nets);
+            public sealed record Board(string Title, Func<IReadOnlyList<Comp>> Parts);
+            public static class DesignModel
+            {
+                public static readonly IReadOnlyDictionary<string, Board> Boards = new Dictionary<string, Board>
+                {
+                    ["fw"] = new("fw", () => [new Comp("U1", "proj:MCU", "MCU", null,
+                        new Dictionary<string, string> { ["1"] = "MCU_LED", ["5"] = "GND" })]),
+                };
+            }
+            """);
         var genPins = Path.Combine(tools, "gen_pins.cs");
+        var settings = File.ReadAllText(genPins);
+        settings = Regex.Replace(settings, "const string Board = \"[^\"]*\";", "const string Board = \"fw\";");
+        settings = Regex.Replace(settings, "const string Mcu = \"[^\"]*\";", "const string Mcu = \"U1\";");
+        settings = Regex.Replace(settings, @"var rules = new PinRules\s*\{.*?\n\};", "var rules = new PinRules { Strip = [\"MCU_\"] };", RegexOptions.Singleline);
+        File.WriteAllText(genPins, settings);
         var header = Path.Combine(_dir, "firmware", "include", "pins.h");
 
         var (rc, stdout, stderr) = await Run(genPins);
@@ -205,7 +223,7 @@ public class FileBasedAppTests : IDisposable
         Assert.Contains("unchanged", stdout);
 
         // a rule naming a net that does not exist is a problem, and no header is written
-        File.WriteAllText(genPins, File.ReadAllText(genPins).Replace("Arrays = [],", "Arrays = [\"DIO\"],"));
+        File.WriteAllText(genPins, File.ReadAllText(genPins).Replace("Strip = [\"MCU_\"] }", "Strip = [\"MCU_\"], Arrays = [\"DIO\"] }"));
         (rc, stdout, _) = await Run(genPins);
         Assert.Equal(1, rc);
         Assert.Contains("array DIO: no net", stdout);
