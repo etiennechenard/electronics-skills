@@ -13,8 +13,18 @@ them from there. The board holds:
   path `"/" + uuid5(NS, "board|sym|ref")` links it to its symbol.
 
 Copper the generator draws itself (a fanout, panel wiring) is written
-LOCKED: locked tracks survive routing as fixed wires. Finish with
-`kicad-cli pcb upgrade --force`, so KiCad owns the format, then hold the
+LOCKED: locked tracks survive routing as fixed wires.
+
+**The generator writes the placed board, never the routed one:**
+`pcb/build/<board>.placed.kicad_pcb`, through `Board.Save` /
+`Cli.SaveIfChanged("pcb", …)`, so KiCad owns the format and an unchanged
+placement keeps its bytes. `route.cs` makes `pcb/<board>.kicad_pcb` from
+it (`step5-route.md`). A generator that rewrote the routed board from
+scratch would drop the copper and zone fills on every run, even for a silk
+tweak. The title block's revision (and the silk's, if the board shows
+one) comes from `DesignModel.Boards[name].Revision`. The `.kicad_pro` and
+`.kicad_dru` go next to the routed board (`pcb/<board>.kicad_pro`), written
+only on change too (`Files.WriteIfChanged`). Then hold the
 project file to the fab: with `fab = FabRules.Load(<the project's pcb/fab.json>)`,
 `FabCheck.Project(<board>.kicad_pro, fab)` must be empty
 (`fabrication.md`).

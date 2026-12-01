@@ -73,6 +73,48 @@ public class FileBasedAppTests : IDisposable
         Assert.Contains("10 days ago", stdout);
     }
 
+    [Fact]
+    public async Task Make_runsAStaleStageOnceAndReportsStatus()
+    {
+        if (!DotnetOnPath())
+            return;
+        var tools = Path.Combine(_dir, "pcb", "tools");
+        Directory.CreateDirectory(tools);
+        File.Copy(Tool("make.cs"), Path.Combine(tools, "make.cs"));
+        File.Copy(Tool("pipeline.cs"), Path.Combine(tools, "pipeline.cs"));
+        File.WriteAllText(Path.Combine(tools, "stages.cs"), """
+            namespace Pipeline;
+            public static class Stages
+            {
+                public static Plan Plan(string tools) => new(Path.GetFullPath(Path.Combine(tools, "..", "..")), "pcb/.stamps",
+                    [new("hello", "pcb/tools/hello.cs") { Inputs = ["in.txt"], Outputs = ["out.txt"], Gate = @"HELLO PROBLEMS: 0\b" }]);
+            }
+            """);
+        File.WriteAllText(Path.Combine(tools, "hello.cs"), """
+            File.WriteAllText("out.txt", File.ReadAllText("in.txt").ToUpperInvariant());
+            Console.WriteLine("HELLO PROBLEMS: 0");
+            """);
+        File.WriteAllText(Path.Combine(_dir, "in.txt"), "hi");
+        var make = Path.Combine(tools, "make.cs");
+
+        var (rc, stdout, stderr) = await Run(make, "--status");
+        Assert.True(rc == 0, $"make.cs --status exited {rc}\nstdout: {stdout}\nstderr: {stderr}");
+        Assert.Contains("STALE: hello (never run)", stdout);
+        Assert.Contains("STALE STAGES: 1", stdout);
+
+        (rc, stdout, stderr) = await Run(make);
+        Assert.True(rc == 0, $"make.cs exited {rc}\nstdout: {stdout}\nstderr: {stderr}");
+        Assert.Contains("ok: hello", stdout);
+        Assert.Contains("HELLO PROBLEMS: 0", stdout);
+        Assert.Equal("HI", File.ReadAllText(Path.Combine(_dir, "out.txt")));
+
+        (rc, stdout, _) = await Run(make, "--status");
+        Assert.Contains("STALE STAGES: 0", stdout);
+        File.WriteAllText(Path.Combine(_dir, "in.txt"), "ho");
+        (rc, stdout, _) = await Run(make, "--status");
+        Assert.Contains("STALE: hello (in.txt changed)", stdout);
+    }
+
     /// The tool next to the templates: templates/ in the plugin, the
     /// tests' parent folder in a project.
     private static string Tool(string file)

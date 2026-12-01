@@ -202,6 +202,34 @@ public class KicadTests : IDisposable
     }
 
     [Fact]
+    public void Cli_saveIfChangedLeavesAnUnchangedBoardAlone()
+    {
+        if (!KiCadInstalled) return;
+        var board = Path.Combine(_dir, "save.kicad_pcb");
+        Directory.CreateDirectory(_dir);
+        Assert.True(Cli.SaveIfChanged("pcb", board, CleanBoard));
+        var t = DateTime.UtcNow.AddHours(-1);
+        File.SetLastWriteTimeUtc(board, t);
+        Assert.False(Cli.SaveIfChanged("pcb", board, CleanBoard)); // same text, same upgraded bytes
+        Assert.Equal(t, File.GetLastWriteTimeUtc(board));
+        Assert.True(Cli.SaveIfChanged("pcb", board, CleanBoard.Replace("(paper \"A4\")", "(paper \"A3\")")));
+        Assert.Empty(Directory.GetDirectories(_dir)); // no scratch folder left
+    }
+
+    [Fact]
+    public void Cli_renderAndSvgExportWriteTheirFiles()
+    {
+        if (!KiCadInstalled) return;
+        var board = TempFile("render.kicad_pcb", CleanBoard);
+        var png = Path.Combine(_dir, "r", "top.png");
+        Cli.Render(board, png, "bottom", width: 320, height: 200);
+        Assert.True(new FileInfo(png).Length > 0);
+        var svg = Path.Combine(_dir, "r", "b.svg");
+        Cli.ExportSvg(board, svg, "B.Cu,Edge.Cuts", mirror: true);
+        Assert.Contains("<svg", File.ReadAllText(svg));
+    }
+
+    [Fact]
     public void Cli_runOfAFailingCommandThrowsWithOutput()
     {
         if (!KiCadInstalled) return;

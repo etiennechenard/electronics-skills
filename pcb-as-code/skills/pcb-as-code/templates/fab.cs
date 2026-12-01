@@ -279,3 +279,91 @@ public static class FabCheck
     // 6 decimals (nm): a shortfall of a few um still shows in the message
     static string Mm(double mm) => mm.ToString("0.######", CultureInfo.InvariantCulture);
 }
+
+/// The fab output's fingerprint, kept next to it as
+/// pcb/gerbers/<board>/manifest.json: the board's revision and a sha256 of
+/// each fab file with its date lines dropped (gerbers, drill files and the
+/// job file stamp the clock), so two exports of the same copper hash the
+/// same. The zip (it carries file times) and PDFs (drill maps: documentation,
+/// with dated metadata) are not hashed. Export compares a new manifest with
+/// the one committed at HEAD and refuses to change the fab output of a
+/// revision that was ordered.
+public sealed record FabManifest(string Board, string Rev, string Date, bool Ordered, IReadOnlyDictionary<string, string> Files)
+{
+    static readonly System.Text.RegularExpressions.Regex Dated = new(
+        @"CreationDate|ModDate|\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}|D:\d{14}",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// sha256 of the file's lines, lines naming a date or time left out.
+    public static string ContentHash(string file)
+    {
+        var text = System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(file));
+        var kept = string.Join("\n", text.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => !Dated.IsMatch(l)));
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.Latin1.GetBytes(kept))).ToLowerInvariant();
+    }
+
+    /// The manifest of an export folder (manifest.json itself, zips and PDFs left out).
+    public static FabManifest Of(string dir, string board, string rev, string date, bool ordered) =>
+        new(board, rev, date, ordered, Directory.EnumerateFiles(dir)
+            .Where(f => Path.GetFileName(f) != "manifest.json" && !f.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+                        && !f.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(f => Path.GetFileName(f), StringComparer.Ordinal)
+            .ToDictionary(f => Path.GetFileName(f), ContentHash, StringComparer.Ordinal));
+
+    public string ToJson()
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true }))
+        {
+            w.WriteStartObject();
+            w.WriteString("board", Board);
+            w.WriteString("rev", Rev);
+            w.WriteString("date", Date);
+            w.WriteBoolean("ordered", Ordered);
+            w.WriteStartObject("files");
+            foreach (var (k, v) in Files.OrderBy(p => p.Key, StringComparer.Ordinal))
+                w.WriteString(k, v);
+            w.WriteEndObject();
+            w.WriteEndObject();
+        }
+        return System.Text.Encoding.UTF8.GetString(ms.ToArray()) + "\n";
+    }
+
+    /// Null for text that is not a manifest.
+    public static FabManifest? Parse(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var r = doc.RootElement;
+            return new(r.GetProperty("board").GetString() ?? "", r.GetProperty("rev").GetString() ?? "",
+                r.GetProperty("date").GetString() ?? "", r.GetProperty("ordered").GetBoolean(),
+                r.GetProperty("files").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString() ?? "", StringComparer.Ordinal));
+        }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// Judge this export against the committed one: (refuse, message).
+    /// Same letter and different fab files: refused when that revision was
+    /// ordered (now or at HEAD), else a warning. A new letter, no committed
+    /// manifest, or the same files: fine (message null).
+    public (bool Refuse, string? Message) Against(FabManifest? committed)
+    {
+        if (committed is null || committed.Rev != Rev)
+            return (false, null);
+        var changed = Files.Keys.Union(committed.Files.Keys)
+            .Where(k => !Files.TryGetValue(k, out var a) || !committed.Files.TryGetValue(k, out var b) || a != b)
+            .Order(StringComparer.Ordinal).ToList();
+        if (changed.Count == 0)
+            return (false, null);
+        var what = string.Join(", ", changed.Take(4)) + (changed.Count > 4 ? $" (+{changed.Count - 4})" : "");
+        return Ordered || committed.Ordered
+            ? (true, $"{Board} rev {Rev} was ordered and its fab output changed ({what}): give the board a new Revision in design.cs")
+            : (false, $"{Board} rev {Rev} changed since its last export ({what}): bump the Revision if boards of rev {Rev} were ordered");
+    }
+}

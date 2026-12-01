@@ -34,10 +34,19 @@ public sealed record Comp(
     bool Dnp = false,
     IReadOnlyDictionary<string, string>? Fields = null);
 
+/// A board's revision, the one place it is written: the letter on the
+/// board's silk and title block and the schematic's; the revision's date
+/// (yyyy-mm-dd) for the title blocks, never the clock, so regenerating an
+/// unchanged design changes no file; and Ordered once boards of it were
+/// ordered: export then refuses fab output that differs from the committed
+/// one until the letter moves on.
+public sealed record Revision(string Rev, string Date, bool Ordered = false);
+
 /// One board of the project.
 public sealed record Board(
     string Title,
     Func<IReadOnlyList<Comp>> Parts,
+    Revision Revision,
     IReadOnlyList<string[]>? ExtraBom = null);
 
 public static class DesignModel
@@ -57,7 +66,7 @@ public static class DesignModel
     // ------------------------------------------------------------------ //
     public static readonly IReadOnlyDictionary<string, Board> Boards = new Dictionary<string, Board>
     {
-        ["example"] = new("Example - one LED board", ExampleBoard),
+        ["example"] = new("Example - one LED board", ExampleBoard, new Revision("A", "2026-01-01")),
     };
 
     private static IReadOnlyList<Comp> ExampleBoard() =>

@@ -1,7 +1,26 @@
 # Step 5 — route — FreeRouting headless (the hard-won recipe)
 
-Per board, from `pcb/tools/route.cs` using `Specctra.Dsn` / `FreeRouting` /
-`Ses`:
+`route.cs <board>` turns the generator's `pcb/build/<board>.placed.kicad_pcb`
+into the routed `pcb/<board>.kicad_pcb`. **First, keep what can be kept:**
+
+- **Pad signature.** Read both boards with `PcbFile.Board.Load` and compare their `PadSignature()` lists:
+  every copper pad's ref, number, net, absolute position, angle, size,
+  drill and layers. Copper on `unconnected-*` nets is never copied.
+- **When the signatures match, copy the copper.** Take the routed board's
+  unlocked tracks and vias (`RoutedCopper`, matched by net name) onto the
+  placed board. Then save, refill and gate (item 6 below). That is seconds,
+  not a re-route, and it is what a silk, outline-note or net-class change
+  costs.
+- **`--from <file|git-rev>` picks a different copper source**, such as
+  `--from HEAD`. With it, a pad mismatch is refused, not copied blindly:
+  copper at old coordinates only surfaces later as DRC shorts.
+- **When the pads moved, or no routed board exists yet**, route it with the
+  recipe below. `--reroute` forces this.
+
+Write the routed board only when it changed (`Board.Save` does), so an
+unchanged route leaves `make.cs`'s downstream stages fresh.
+
+The full route, per board, using `Specctra.Dsn` / `FreeRouting` / `Ses`:
 
 1. Write the Specctra DSN. kicad-cli has no DSN export, so `dsn.cs` writes
    it from the board text:
@@ -54,10 +73,7 @@ Retries: FreeRouting's result depends on the DSN's component/net order,
 and one writer writes one order — so each attempt re-runs with
 `Dsn.Shuffle(dsn, seed + attempt)` in a fresh process, ≤ 8 attempts; if
 all fail, change the pass count (`-mp`) or nudge the placement near the
-failing net. After a change that does NOT move parts or pads, copy the old
-routed copper by net name instead of re-routing (`git show HEAD:pcb/<b>.kicad_pcb`
-as the source). Snapshot boards to `<board>-backups/` before destructive
-regens.
+failing net. Snapshot boards to `<board>-backups/` before a full re-route.
 
 Versions: 1.4.5.1 is the known-good default — intermediate releases routed
 worse on the boards tested — but it is a default, not a pin. The 2.x line

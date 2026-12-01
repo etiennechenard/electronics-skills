@@ -19,9 +19,12 @@
     ├── fab.json              the fab's limits, fetched from its capability page
     ├── lib/                  generated project symbol + footprint libraries
     ├── tools/                the C# tools (design.cs + generators + this
-    │                         skill's templates) and tests/
-    ├── build/                DSN/SES, DRC reports, route logs (not fab output)
-    ├── gerbers/<board>/      fab output + <board>.zip, -pos.csv, -bom.csv
+    │                         skill's templates, make.cs + stages.cs) and tests/
+    ├── build/                placed boards, DSN/SES, DRC reports, route logs
+    │                         (gitignored; not fab output)
+    ├── .stamps/              make.cs's content-hash stamps + logs (gitignored)
+    ├── gerbers/<board>/      fab output + <board>.zip, -pos.csv, -bom.csv,
+    │                         manifest.json (revision + clock-free hashes)
     ├── renders/, schematics/ review views (PNG/SVG, schematic PDFs)
     └── <board>-backups/      zip snapshots before a destructive regen
 ```
@@ -46,8 +49,18 @@ the design lives in code and the KiCad files are generated build outputs.
   change the design or a generator and regenerate.
 - Every stage gates: ERC 0/0, netlist pin-parity, DRC 0 errors / 0 unrouted,
   `FAB PROBLEMS: 0` (fabcheck against `pcb/fab.json`) before export. Run `dotnet test pcb/tools/tests` after touching tooling.
-- The exact regeneration command list lives in README.md; project docs are
-  under docs/ (design, pinmap, wiring, bom, assembly, fab).
+- **Regenerate with `dotnet run pcb/tools/make.cs`.** It runs only the stale
+  stages (the stages are in `pcb/tools/stages.cs`), stopping at the first
+  failed gate. `-- --status` shows what is stale. A change is finished when
+  `--status` says `STALE STAGES: 0`. README.md keeps the per-tool command list
+  as the fallback; project docs are under docs/ (design, pinmap, wiring,
+  bom, assembly, fab).
+- A new or changed part touches the docs too: bom.md, assembly.md (build
+  and bring-up steps), wiring.md for off-board leads, design.md for power
+  and ratings.
+- Revisions live in design.cs (`Revision` per board). Set `Ordered = true`
+  when boards are ordered; export then refuses to change that revision's
+  fab output.
 - Fabricator: its limits are `pcb/fab.json` (fetched from its capability
   page), held by `fabcheck.cs`; the choice and its reasons in docs/fab.md.
 - Firmware: PlatformIO (`firmware/`), native host tests in firmware/test/native.

@@ -190,4 +190,61 @@ public class FabTests : IDisposable
         Assert.Contains("J1 pad 2 / J3 pad 1", pads.Where);
         Assert.Contains(issues, i => i.Rule == "npth_hole" && i.Where == "H1 pad ");
     }
+
+    // ---- the fab manifest: content hashes that ignore the clock ----------
+
+    private string Export(string sub, string date, string copper = "X100Y100D01*")
+    {
+        var d = Path.Combine(_dir, sub);
+        Directory.CreateDirectory(d);
+        File.WriteAllText(Path.Combine(d, "b-F_Cu.gbr"),
+            $"G04 #@! TF.CreationDate,{date}T10:00:00+00:00*\r\nG04 Created by KiCad (PCBNEW 10.0.7) date {date} 10:00:00*\r\n{copper}\r\nM02*\r\n");
+        File.WriteAllText(Path.Combine(d, "b.drl"), $"M48\n; DRILL file {{KiCad 10.0.7}} date {date}T10:00:00+0000\nT1C0.300\nM30\n");
+        File.WriteAllText(Path.Combine(d, "b.gbrjob"), $"{{\n  \"Header\": {{\n    \"CreationDate\": \"{date}T10:00:00+00:00\"\n  }}\n}}\n");
+        File.WriteAllText(Path.Combine(d, "b.zip"), date);
+        File.WriteAllText(Path.Combine(d, "b-drl_map.pdf"), date);
+        return d;
+    }
+
+    [Fact]
+    public void FabManifest_hashesContentNotTheClock()
+    {
+        var a = FabManifest.Of(Export("a", "2026-10-01"), "b", "F", "2026-10-01", ordered: false);
+        var b = FabManifest.Of(Export("b", "2026-11-30"), "b", "F", "2026-10-01", ordered: false);
+        Assert.Equal(["b-F_Cu.gbr", "b.drl", "b.gbrjob"], a.Files.Keys); // no zip, no pdf
+        Assert.Equal(a.Files, b.Files);
+        Assert.Equal((false, null), b.Against(a));
+        var c = FabManifest.Of(Export("c", "2026-11-30", "X200Y100D01*"), "b", "F", "2026-10-01", ordered: false);
+        Assert.NotEqual(a.Files["b-F_Cu.gbr"], c.Files["b-F_Cu.gbr"]);
+    }
+
+    [Fact]
+    public void FabManifest_refusesAChangedOrderedRevisionAndWarnsOtherwise()
+    {
+        var committed = FabManifest.Of(Export("a", "2026-10-01"), "b", "F", "2026-10-01", ordered: true);
+        var changedDir = Export("c", "2026-11-30", "X200Y100D01*");
+        var (refuse, msg) = FabManifest.Of(changedDir, "b", "F", "2026-10-01", ordered: false).Against(committed);
+        Assert.True(refuse);
+        Assert.Contains("rev F was ordered", msg);
+        Assert.Contains("b-F_Cu.gbr", msg);
+        (refuse, msg) = FabManifest.Of(changedDir, "b", "F", "2026-10-01", ordered: false)
+            .Against(committed with { Ordered = false });
+        Assert.False(refuse);
+        Assert.Contains("bump the Revision", msg);
+        // a new letter is a new board: nothing to compare
+        Assert.Equal((false, null), FabManifest.Of(changedDir, "b", "G", "2026-11-30", ordered: false).Against(committed));
+        Assert.Equal((false, null), committed.Against(null));
+    }
+
+    [Fact]
+    public void FabManifest_roundTripsThroughJson()
+    {
+        var m = FabManifest.Of(Export("a", "2026-10-01"), "b", "F", "2026-10-01", ordered: true);
+        var back = FabManifest.Parse(m.ToJson())!;
+        Assert.Equal(m.Rev, back.Rev);
+        Assert.True(back.Ordered);
+        Assert.Equal(m.Files, back.Files);
+        Assert.Null(FabManifest.Parse("{ nope"));
+        Assert.Null(FabManifest.Parse(null));
+    }
 }

@@ -1,0 +1,16 @@
+{
+  "description": "When a turn ends in a pcb-as-code project, list the pipeline stages make.cs would re-run (informational; never blocks).",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/stale-status.sh\" pcb/tools/make.cs",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}

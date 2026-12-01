@@ -34,12 +34,19 @@ Create the repository layout (see `project-structure.md`), then:
   - copy `templates/*.cs` into `pcb/tools/`;
   - copy `tests/` into `pcb/tools/tests/`.
 - **Rewrite the csproj for the project's layout.** The copied suite's
-  csproj compiles the libraries by relative path: seven explicit
+  csproj compiles the libraries by relative path: nine explicit
   `..\templates\<name>.cs` `Compile Include` entries, the plugin's own
   layout. With the templates flat in `pcb/tools/`, they become
   `..\sexpr.cs`, `..\design.cs`, and so on. Never use a bare `..\*.cs`
   glob: it would also compile the entry files' top-level statements
-  (smoke.cs, fabcheck.cs and the project's tools).
+  (smoke.cs, fabcheck.cs, make.cs and the project's tools).
+- **Set up the pipeline.**
+  - Edit `pcb/tools/stages.cs` to the project's boards: one gen and one
+    route stage per board, plus verify, fab and export. The file is the
+    project's from now on.
+  - Add `pcb/.stamps/` and `pcb/build/` to `.gitignore`.
+  - `dotnet run pcb/tools/make.cs -- --list` shows the stages with their
+    resolved inputs. `references/make.md` explains them.
 - **Prove the copy.** From the project root, run
   `dotnet run pcb/tools/smoke.cs` (the `#:include`s resolve relative to
   the entry file), then `dotnet test pcb/tools/tests`. FileBasedAppTests
@@ -63,7 +70,8 @@ Create the repository layout (see `project-structure.md`), then:
   `dotnet run pcb/tools/fabcheck.cs -- pcb/fab.json` checks the file
   alone: every key, a quote per value, and the check date.
 - scaffold `AGENTS.md` (thin — see `project-structure.md`) and `README.md`
-  (what the unit is; the regeneration command list starts empty and grows
+  (what the unit is; regenerating is `dotnet run pcb/tools/make.cs`, with
+  the per-tool command list kept below it as the manual fallback, growing
   per step).
 
 ## Deploy the documentation

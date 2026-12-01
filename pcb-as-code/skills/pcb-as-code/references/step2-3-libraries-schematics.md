@@ -5,7 +5,9 @@
 Write `pcb/lib/<proj>.kicad_sym` (custom symbols) and `pcb/lib/<proj>.pretty`
 (footprints) plus the sym/fp lib tables, then resave with
 `kicad-cli sym upgrade --force` / `fp upgrade --force` so KiCad owns the
-format. Symbols' pin order and spacing decide where schematic wires can run.
+format. `fp upgrade` gives new random UUIDs: pin them back to
+deterministic ones after the resave, and skip writing a file whose
+content did not change, or every library file is a diff on every run. Symbols' pin order and spacing decide where schematic wires can run.
 
 ## Step 3 — gen_schematics — one .kicad_sch per board
 
@@ -27,6 +29,13 @@ self-checking:
 - Embed symbols from KiCad's libraries or lib/<proj>.kicad_sym; give every
   symbol a deterministic UUID (uuid5 of a project namespace +
   `board|sym|ref`) — the PCB generator links footprints to symbols by it.
+
+Save each sheet (and each library file in step 2) with
+`Kicad.Cli.SaveIfChanged("sch", path, text)`: KiCad's own format, and an
+unchanged sheet keeps its bytes, so `make.cs` sees nothing to do below it.
+The title block's date and revision come from the board's `Revision` in
+design.cs — never `DateTime.Today`, which turns every regeneration into a
+diff.
 
 Gate: `kicad-cli sch erc --severity-all` → 0 errors AND 0 warnings
 (`Kicad.Cli.Erc`), then netlist parity (step 6, `step6-7-verify-export.md`).

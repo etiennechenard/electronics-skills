@@ -85,8 +85,17 @@ All of the wave's `fix` verdicts first, then **one** regeneration pass, then the
 
 - **A generated artifact is never hand-edited.** Every board finding translates to a source fix: `design.cs` (a part, net, pin map, footprint), the generator (placement, drawing, copper), the project rules (`verify.cs`'s construction checks), or the docs. Naming the file each fix lands in is the fix.
 - **docs / fab.json / firmware / sim** → edit in place; firmware fixes run their native host tests.
-- **design.cs or a generator** → edit, then regenerate per README's command list, restricted to the steps downstream of the change. A change that moves **no** part or pad reuses the committed copper (`route.cs <board> --from HEAD` where the project has it; else copper-copy by net name per `${CLAUDE_PLUGIN_ROOT}/skills/pcb-as-code/references/step5-route.md`). A change that moves parts or pads re-routes with the retry recipe (DSN shuffle per attempt, ≤ 8 attempts).
-- **Verify** against the Step 1 baseline — **no new red**: `dotnet test pcb/tools/tests`, then per affected board ERC 0/0 and `TOTAL PROBLEMS: 0` (`verify.cs`), DRC 0 errors / 0 unrouted, `FAB PROBLEMS: 0` (`fabcheck.cs`). Baseline red neither blocks nor gets chased; new red does — not green, not done.
+- **design.cs or a generator** → edit, then regenerate.
+  - **Where the project has `pcb/tools/make.cs`, run it.** It runs exactly the stale stages, the case pipeline downstream included. Its route stages keep the copper when no pad moved and re-route only when one did.
+  - **Without it**, follow README's command list, restricted to the steps downstream of the change.
+    - A change that moves **no** part or pad reuses the committed copper: `route.cs <board> --from HEAD` where the project has it, else a copper copy by net name per `${CLAUDE_PLUGIN_ROOT}/skills/pcb-as-code/references/step5-route.md`.
+    - A change that moves parts or pads re-routes with the retry recipe (DSN shuffle per attempt, ≤ 8 attempts).
+- **Verify** against the Step 1 baseline. The rule is **no new red**:
+  - `dotnet test pcb/tools/tests`;
+  - then, per affected board: ERC 0/0, `TOTAL PROBLEMS: 0` (`verify.cs`), DRC 0 errors / 0 unrouted, and `FAB PROBLEMS: 0` (`fabcheck.cs`). Under make.cs these are its stage gates.
+  - With make.cs, the wave ends on `make.cs -- --status` = `STALE STAGES: 0`. That includes export and the case: a regenerated board leaves no output stale behind it.
+
+  Baseline red neither blocks nor gets chased. New red does: not green, not done.
 - **A fix whose re-route cannot go clean** within the retry budget is **reverted** (source edit undone, board regenerated back), recorded `defer — route blocked`, handed to the user. The sweep never leaves a board red and never waives a gate to keep a fix.
 
 Then stop — **nothing is committed**. Fixes stay in the working tree (the sweep's own new source files intent-added so later waves count them); every later wave's surface is `git diff <base>`, which keeps the previous wave's fixes under review.

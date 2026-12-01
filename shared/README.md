@@ -1,0 +1,26 @@
+# shared/
+
+This folder holds the canonical copies of files that more than one plugin
+ships. Each plugin installs on its own, so each needs its own copy. The
+copies must stay byte-identical: `SharedCopyTests` in each plugin's suite
+fails when one drifts.
+
+| File | Shipped as |
+|---|---|
+| `pipeline.cs` | `pcb-as-code/skills/pcb-as-code/templates/`, `3dpart-as-code/skills/3dpart-as-code/templates/` |
+| `make.cs` | the same two `templates/` folders |
+| `PipelineTests.cs`, `SharedCopyTests.cs` | the same two skills' `tests/` |
+| `stale-status.sh` | `pcb-as-code/hooks/`, `3dpart-as-code/hooks/` |
+
+To change one, edit it here and then copy it out:
+
+```bash
+for s in pcb-as-code/skills/pcb-as-code 3dpart-as-code/skills/3dpart-as-code; do
+  cp shared/pipeline.cs shared/make.cs $s/templates/
+  cp shared/PipelineTests.cs shared/SharedCopyTests.cs $s/tests/
+done
+cp shared/stale-status.sh pcb-as-code/hooks/
+cp shared/stale-status.sh 3dpart-as-code/hooks/
+```
+
+Then run both suites.

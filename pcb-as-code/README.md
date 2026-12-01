@@ -36,6 +36,10 @@ unasked — the workflow itself stays documented once, in the skill.
 ## What's in the plugin
 
 ```
+├── hooks/
+│   ├── hooks.json              Stop hook: after each turn in a project with
+│   └── stale-status.sh         pcb/tools/make.cs, list the stale stages
+│                               (make.cs --status); informs, never blocks
 ├── agents/
 │   ├── hw-reviewer-glm.md      the sweep's read-only reviewer twins
 │   └── hw-reviewer-claude.md   (identical bodies: rules, check lists,
@@ -52,14 +56,20 @@ unasked — the workflow itself stays documented once, in the skill.
     │   │                    conventions
     │   ├── templates/       tested C# copied into new projects' pcb/tools/:
     │   │     sexpr.cs       KiCad s-expression reader/writer (sch/pcb/mod/SES)
-    │   │     design.cs      single-source-of-truth model (Comp/Board/ExpectedPins)
-    │   │     kicad.cs       kicad-cli runner + ERC/DRC/Netlist gates
+    │   │     design.cs      single-source-of-truth model (Comp/Board/Revision/ExpectedPins)
+    │   │     kicad.cs       kicad-cli runner + ERC/DRC/Netlist gates, SaveIfChanged,
+    │   │                    3D Render and SVG export
     │   │     specctra.cs    DSN bump/shuffle, FreeRouting driver, SES reader
     │   │     boardfile.cs   a .kicad_pcb read as text: absolute pads, copper,
     │   │                    outlines, courtyards, KiCad's point-in-polygon rule
     │   │     dsn.cs         the Specctra DSN writer (kicad-cli has no DSN export)
-    │   │     fab.cs         the fab's limits from pcb/fab.json + FabCheck
+    │   │     fab.cs         the fab's limits from pcb/fab.json + FabCheck, and the
+    │   │                    clock-free FabManifest guarding ordered revisions
     │   │     fabcheck.cs    the fab gate: dotnet run fabcheck.cs -- fab.json boards
+    │   │     pipeline.cs    incremental runner: stages as data, content-hash
+    │   │                    stamps, WriteIfChanged (shared with 3dpart-as-code)
+    │   │     make.cs        dotnet run pcb/tools/make.cs [-- --status|--dry-run|--list]
+    │   │     stages.cs      the project's stage list (an example to edit)
     │   │     smoke.cs       dotnet-run proof of the #:include path
     │   └── tests/           xUnit suite compiling the templates directly:
     │                        synthetic boards, live kicad-cli integration tests

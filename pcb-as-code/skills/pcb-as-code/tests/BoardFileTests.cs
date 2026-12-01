@@ -22,6 +22,23 @@ public class BoardFileTests
     }
 
     [Fact]
+    public void PadSignature_changesWhenAPadMovesOrChangesNet()
+    {
+        var a = TestBoards.Load().PadSignature();
+        Assert.Equal(a, TestBoards.Load().PadSignature());
+        Assert.NotEmpty(a);
+        Assert.All(a, s => Assert.Matches(@"^[^|]+\.[^|]+\|", s));
+        var moved = TestBoards.Load();
+        var fp = moved.Footprints.Single(f => f.Ref == "J2");
+        Sx.Sexpr.Find(fp.Node, "at")![1] = new Sx.Sym("116");
+        Assert.NotEqual(a, moved.PadSignature());
+        var renet = TestBoards.Load();
+        var pad = renet.Footprints.Single(f => f.Ref == "J2").Pads[0];
+        Sx.Sexpr.Find(pad.Node, "net")![1] = "OTHER";
+        Assert.NotEqual(a, renet.PadSignature());
+    }
+
+    [Fact]
     public void BackPads_mapBackToTheLibraryFrame()
     {
         // J2 (back, orientation -90): pad 2 is stored at (1, -0.5) angle -180,
