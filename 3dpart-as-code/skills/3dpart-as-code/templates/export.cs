@@ -67,14 +67,20 @@ if (problems.Count > 0)
     return 1;
 }
 
-if (Directory.Exists(l.Out))
-    Directory.Delete(l.Out, recursive: true);
+// each file is replaced only when its content changes (a STEP file compared
+// without its timestamp and entity order: Deliverables.Same), and the files
+// a build no longer makes are removed, so an export of an unchanged build
+// leaves out/ as it was
 Directory.CreateDirectory(Path.Combine(l.Out, "renders"));
 var files = new JsonArray();
+var kept = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.GetFullPath(Path.Combine(l.Out, "manifest.json")) };
+int written = 0;
 void Copy(string src, string rel, JsonObject? extra = null)
 {
     var dst = Path.Combine(l.Out, rel);
-    File.Copy(src, dst);
+    kept.Add(Path.GetFullPath(dst));
+    if (Deliverables.Publish(src, dst))
+        written++;
     var entry = new JsonObject
     {
         ["file"] = rel.Replace('\\', '/'),
@@ -100,6 +106,13 @@ foreach (var b in m.Bodies.Where(b => b.Printed))
 Copy(l.Assembly, "assembly.step");
 foreach (var png in renders.Order())
     Copy(png, Path.Combine("renders", Path.GetFileName(png)));
+foreach (var f in Directory.GetFiles(l.Out, "*", SearchOption.AllDirectories))
+    if (!kept.Contains(Path.GetFullPath(f)))
+    {
+        File.Delete(f);
+        written++;
+    }
+var manifestPath = Path.Combine(l.Out, "manifest.json");
 var manifest = new JsonObject
 {
     ["name"] = m.Name,
@@ -107,7 +120,21 @@ var manifest = new JsonObject
     ["exported"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
     ["files"] = files,
 };
-File.WriteAllText(Path.Combine(l.Out, "manifest.json"), manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-Console.WriteLine($"{m.Name}: {files.Count} files exported to {Path.GetRelativePath(l.Root, l.Out)}");
+// no file changed: the manifest in place stays, date included, when it
+// lists the same files
+JsonNode? old = null;
+try { old = File.Exists(manifestPath) ? JsonNode.Parse(File.ReadAllText(manifestPath)) : null; } catch (JsonException) { }
+bool same = false;
+if (written == 0 && old is JsonObject was && was["exported"] is { } when)
+{
+    var dated = (JsonObject)manifest.DeepClone();
+    dated["exported"] = when.DeepClone();
+    same = JsonNode.DeepEquals(was, dated);
+}
+if (!same)
+    File.WriteAllText(manifestPath, manifest.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+Console.WriteLine(written == 0
+    ? $"{m.Name}: {files.Count} files, unchanged in {Path.GetRelativePath(l.Root, l.Out)}"
+    : $"{m.Name}: {files.Count} files in {Path.GetRelativePath(l.Root, l.Out)}, {written} written or removed");
 Gates.Report("EXPORT", []);
 return 0;

@@ -56,7 +56,7 @@ The versions named here are the tested ones: recommendations, not pins. A newer 
 |---|---|
 | `partmodel.cs` | `PartModel`: `Param`, `Fit`/`Fits`, `Body` (+`BodyKind` Part/Coupon/Reference, `Up`, `Color`), `Board` (a KiCad board shown in the renders), `AssemblyView` (open / cutaway / exploded renders), `ExpectedDim`, `FitCheck`, `SweepCheck`, `Envelope`, `Measurement`, `Model` (`Validate`, `ToJson`, `Write`, `SheetMarkdown`) |
 | `part.cs` | `Part.PartDesign.Model` — the project's model; ships a worked example (L-bracket, slip-fit pin, hole coupon) |
-| `mech.cs` | `Mech`: `Layout` (every path under mech/, the build's inputs — following `#:include` lines, so a board project's `case.cs` counts), `Python` (venv ensure, run a script, pac stages), `KiCad` (find kicad-cli, export a board's STEPs) |
+| `mech.cs` | `Mech`: `Layout` (every path under mech/, the build's inputs — following `#:include` lines, so a board project's `case.cs` counts), `Python` (venv ensure, run a script, pac stages), `KiCad` (find kicad-cli, export a board's STEPs), `Deliverables` (out/ written only on change; STEP compared without its clock, numbering and colour order) |
 | `stl.cs` | `Mesh`: STL read/write, `MeshCheck.Analyze` (open/non-manifold/misoriented edges, shells, degenerate, volume, overhang), `FitsEnvelope` |
 | `raster.cs` | `Raster`: software renderer → PNG (views, crease/silhouette lines, callouts, scale bar), no dependencies |
 | `checks.cs` | `Checks`: `Probes.Load`, `Gates.Dims/Sources/Outputs/Meshes/Fit/Stale/BuildOutputs`, `Gates.Report`, `BuildRecord` (build/inputs.json: the inputs' hashes at a good build's start) |

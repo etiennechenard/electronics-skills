@@ -5,6 +5,8 @@
 // Library file for #:include — types only, no top-level statements.
 
 using System.Diagnostics;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Mech;
 
@@ -113,6 +115,70 @@ public sealed record Layout(string Root)
             }
         }
         return order;
+    }
+}
+
+/// The deliverables in out/, written only when their content changes, so an
+/// export of an unchanged build leaves no diff in git.
+public static class Deliverables
+{
+    /// Copy `fresh` to `dst` unless the file there has the same content
+    /// (Same). True when written.
+    public static bool Publish(string fresh, string dst)
+    {
+        if (File.Exists(dst) && Same(fresh, dst))
+            return false;
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dst))!);
+        File.Copy(fresh, dst, overwrite: true);
+        return true;
+    }
+
+    /// The same content: a STEP file compared by StepCanonical, any other
+    /// file byte for byte.
+    public static bool Same(string a, string b) =>
+        Path.GetExtension(a).Equals(".step", StringComparison.OrdinalIgnoreCase)
+            ? StepCanonical(File.ReadAllText(a, Encoding.Latin1)) == StepCanonical(File.ReadAllText(b, Encoding.Latin1))
+            : File.ReadAllBytes(a).AsSpan().SequenceEqual(File.ReadAllBytes(b));
+
+    static readonly Regex Entity = new(@"^#(\d+)\s*=\s*([A-Z0-9_]*)(.*?);[ \t]*$",
+        RegexOptions.Multiline | RegexOptions.Singleline | RegexOptions.CultureInvariant);
+    static readonly Regex Ref = new(@"#\d+", RegexOptions.CultureInvariant);
+    static readonly Regex Stamp = new(@"'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[^']*'", RegexOptions.CultureInvariant);
+
+    /// A STEP file's text as two writes of the same model agree on it.
+    /// OpenCASCADE stamps the clock in the header, numbers the entities in
+    /// an order that can change from run to run, and attaches an assembly's
+    /// colours to equivalent solids in a different order each time (the
+    /// styling block comes out permuted). Kept: the header without its
+    /// timestamp, every geometry entity in file order with its references
+    /// renumbered by first use, and the colours used (sorted). Dropped:
+    /// which solid each colour is attached to.
+    public static string StepCanonical(string text)
+    {
+        text = text.Replace("\r\n", "\n");
+        int data = text.IndexOf("\nDATA;", StringComparison.Ordinal);
+        var head = Stamp.Replace(data < 0 ? text : text[..data], "''");
+        if (data < 0)
+            return head;
+        var geometry = new StringBuilder();
+        var colours = new List<string>();
+        var number = new Dictionary<string, int>();
+        string Renumber(Match r) =>
+            "#" + (number.TryGetValue(r.Value, out var n) ? n : number[r.Value] = number.Count + 1);
+        foreach (Match m in Entity.Matches(text, data))
+        {
+            var type = m.Groups[2].Value;
+            if (type.Contains("STYLE") || type.Contains("PRESENTATION") || type.Contains("CURVE_FONT"))
+                continue;
+            if (type.Contains("COLOUR"))
+            {
+                colours.Add(type + m.Groups[3].Value);
+                continue;
+            }
+            geometry.Append(Ref.Replace($"#{m.Groups[1].Value}={type}{m.Groups[3].Value}", Renumber)).Append('\n');
+        }
+        colours.Sort(StringComparer.Ordinal);
+        return head + "\n" + geometry + string.Join("\n", colours);
     }
 }
 
