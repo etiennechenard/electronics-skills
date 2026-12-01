@@ -1,8 +1,22 @@
 # Step 0 — kickoff: interrogate, structure, document
 
+Starting from nothing? Run `/project-as-code`. It checks the tools, writes
+`docs/brief.md` and calls this kickoff after the boards'. Run this page
+directly only to add printed parts to an existing repository.
+
 A part starts with a short interrogation, then a mechanical scaffold —
 before any geometry. The scaffold may land in an existing repository (a
 pcb-as-code project gets a `mech/` beside its `pcb/`) or a fresh one.
+
+## From a brief
+
+When `docs/brief.md` exists (`references/brief.md` has its format), take
+the answers from its Project (function), Enclosure (printer, environment,
+hardware, assembly), Power (the heat inside) and Off-board parts (what
+mounts in the case) sections, and ask only what is `TBD` or missing. In a
+pcb-as-code project the board-derived answers come from the boards, not the
+user: the mates from `pcb/tools/case.cs` and design.cs (`pcb-bridge.md`).
+Record the answers in `docs/mech.md` as below; the brief is not updated.
 
 ## Interrogate
 

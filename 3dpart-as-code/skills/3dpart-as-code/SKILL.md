@@ -1,11 +1,13 @@
 ---
 name: 3dpart-as-code
-description: Build 3D-printable parts design-as-code — every number in a C# part.cs single source of truth, geometry in build123d scripts that hold none, STL/STEP regenerated as build outputs and gated (dimensions probed off the solid, watertight single-shell meshes inside the printer envelope, clearance and insertion-sweep fits), with tooling as .NET 10 file-based apps (dotnet run tool.cs) in mech/tools. Design mode invents a part (an enclosure from a pcb-as-code board, a bracket); reproduce mode copies an existing one from a caliper measurement sheet. Use to start a printed-part project or to work in one (mech/, part.cs, parts/*.py) — adding a body, changing a dimension or fit, regenerating, checking, exporting STL for the slicer.
+description: Build 3D-printable parts design-as-code — every number in a C# part.cs single source of truth, geometry in build123d scripts that hold none, STL/STEP regenerated as build outputs and gated (dimensions probed off the solid, watertight single-shell meshes inside the printer envelope, clearance and insertion-sweep fits), with tooling as .NET 10 file-based apps (dotnet run tool.cs) in mech/tools. Design mode invents a part (an enclosure from a pcb-as-code board, a bracket); reproduce mode copies an existing one from a caliper measurement sheet. Use to work in a printed-part project (mech/, part.cs, parts/*.py) — adding a body, changing a dimension or fit, regenerating, checking, exporting STL for the slicer — or to add printed parts to an existing repository. For a new project, start with /project-as-code.
 ---
 
 # 3dpart-as-code
 
 **The part lives in code; STL and STEP are build outputs.** One C# file (`part.cs`) holds every number — parameters, named fits, bodies, expected dimensions, clearances, the measurement sheet, the largest printable part. build123d scripts (`parts/*.py`) read those numbers from `params.json`, build the solids and probe their features; C# gates check the probes, the meshes and the fits; an exporter refuses anything stale or dirty. The workflow ends at a validated STL + STEP: printer, slicer and their settings stay out of it.
+
+**Starting a new project? Run `/project-as-code` first.** It checks the tools, writes the project brief and runs this skill's kickoff from it (after the boards', when there are boards). This skill's own kickoff runs alone only to add printed parts to an existing repository.
 
 This file is the map; read the reference named for the stage you are working (paths relative to this file).
 
@@ -23,7 +25,7 @@ This file is the map; read the reference named for the stage you are working (pa
 
 | Step | Produces | Gate | Read |
 |---|---|---|---|
-| 0. kickoff | interrogation, `mech/` scaffold, venv (build123d pinned), templates + suite copied, docs/mech.md | smoke + unit tests pass | `references/kickoff.md` |
+| 0. kickoff | interrogation (from `docs/brief.md` when /project-as-code wrote one), `mech/` scaffold, venv (build123d pinned), templates + suite copied, docs/mech.md | smoke + unit tests pass | `references/kickoff.md` |
 | 1. part.cs | parameters, fits, bodies, expected dims, clearances/sweeps (reproduce: the measurement sheet) | `Model.Validate()` empty, model tests | `references/step1-part.md` (+ `references/reproduce-mode.md`) |
 | 2. geometry | `parts/*.py` → STEP, STL (print pose), assembly STL, probes; `build.cs` (plus the boards' kicad-cli STEP exports) | `BUILD PROBLEMS: 0` (valid solids, every body built) | `references/step2-geometry.md` |
 | 3. check | probes vs part.cs; printed meshes; envelope; overhang report; `check.cs` | `DIM PROBLEMS: 0`, `MESH PROBLEMS: 0` | `references/step3-check.md` |
@@ -90,4 +92,5 @@ The xUnit suite in `tests/` compiles the libraries directly and runs the example
 | `references/make.md` | regenerating: make.cs, stages.cs, stamps, the board pipeline handing over, the Stop hook |
 | `references/pcb-bridge.md` | an enclosure or bracket that mates with a pcb-as-code board |
 | `references/project-structure.md` | repository layout, AGENTS.md convention |
+| `references/brief.md` | the project brief `/project-as-code` writes, and which kickoff reads which section |
 | `references/dotnet-conventions.md` | writing the C# file-based tools |

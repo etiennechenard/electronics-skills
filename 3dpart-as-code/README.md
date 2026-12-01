@@ -10,13 +10,18 @@ printer and the slicer (Cura or any other) stay outside it.
 
 ## What the workflow is
 
-**Starting a project:** with the plugin installed, open the destination
-folder as the working directory — a pcb-as-code project (the parts go into
-a `mech/` beside its `pcb/`) or an empty folder — and type `/3dpart-as-code`
-(or just describe the part you want printed: the skill also triggers from
-its description). The agent runs the kickoff there: a short interrogation
-(mode, function, mates, environment, printer size, hardware, assembly),
-the `mech/` scaffold, the Python venv, the templates and the test suite.
+**New project? Run `/project-as-code` first; it sets this plugin up.** It
+checks the tools, installs the plugins the project needs, asks one set of
+questions into `docs/brief.md`, and runs this plugin's kickoff from it
+(after the boards', when there are boards).
+
+**Adding parts to an existing repository:** open it as the working
+directory — a pcb-as-code project (the parts go into a `mech/` beside its
+`pcb/`) or any folder — and type `/3dpart-as-code` (or just describe the
+part you want printed: the skill also triggers from its description). The
+agent runs the kickoff there: a short interrogation (mode, function, mates,
+environment, printer size, hardware, assembly), the `mech/` scaffold, the
+Python venv, the templates and the test suite.
 
 Then:
 

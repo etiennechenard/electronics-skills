@@ -18,7 +18,7 @@ Runs on ZCode (`part-reviewer-glm` shards) and Claude Code (`part-reviewer-claud
 |---|---|
 | One dimension or fit checked | the session itself — read part.cs, the probe and the datasheet |
 | The mechanical gates (dimensions, meshes, fits) | the pipeline's tools (`check.cs`, `fit.cs`) |
-| A part reviewed before any model exists | the 3dpart-as-code kickoff interrogation (`${CLAUDE_PLUGIN_ROOT}/skills/3dpart-as-code/references/kickoff.md`) |
+| A part reviewed before any model exists | `/project-as-code` (a new project's interrogation and brief), or the 3dpart-as-code kickoff for an existing repository (`${CLAUDE_PLUGIN_ROOT}/skills/3dpart-as-code/references/kickoff.md`) |
 | The boards a case mates with reviewed | pcb-as-code's `hw-review` |
 
 ## ⛔ Non-negotiables
