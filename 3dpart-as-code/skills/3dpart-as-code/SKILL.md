@@ -7,7 +7,7 @@ description: Build 3D-printable parts design-as-code — every number in a C# pa
 
 **The part lives in code; STL and STEP are build outputs.** One C# file (`part.cs`) holds every number — parameters, named fits, bodies, expected dimensions, clearances, the measurement sheet, the largest printable part. build123d scripts (`parts/*.py`) read those numbers from `params.json`, build the solids and probe their features; C# gates check the probes, the meshes and the fits; an exporter refuses anything stale or dirty. The workflow ends at a validated STL + STEP: printer, slicer and their settings stay out of it.
 
-**Starting a new project? Run `/project-as-code` first.** It checks the tools, writes the project brief and runs this skill's kickoff from it (after the boards', when there are boards). This skill's own kickoff runs alone only to add printed parts to an existing repository.
+**Starting a new project? Run `/project-as-code` first.** It writes the project brief, checks the tools and runs this skill's kickoff from it (after the boards', when there are boards). This skill's own kickoff runs alone to add printed parts to an existing repository, or for a part on its own.
 
 This file is the map; read the reference named for the stage you are working (paths relative to this file).
 
@@ -40,11 +40,13 @@ Run from the project root: `dotnet run mech/tools/make.cs` (only the stale stage
 
 ## Toolchain (this machine)
 
+The versions named here are the tested ones: recommendations, not pins. A newer release usually works (point the tool's variable at it and re-run the test suite); only a hard minimum is required (.NET SDK 10.0.300 for `#:include`, Python 3.10 for build123d).
+
 | Tool | Fact |
 |---|---|
 | .NET SDK | 10.0.300+ (`#:include`); tools are `dotnet run mech/tools/<tool>.cs` |
-| Python | 3.12 for the venv (`py -3.12`): build123d's OCP wheels lag new Pythons, 3.14 has none |
-| build123d | 0.13.0 + cadquery-ocp-novtk 8.0.1.1.0, pinned in `mech/requirements.txt`; build.cs creates `mech/.venv` on first run. `PAC_PYTHON` overrides the interpreter (tests, a shared venv) |
+| Python | 3.12 tested, for the venv (`py -3.12`); `PAC_PYTHON_VERSION` (3.13) makes it from another. build123d needs 3.10+, and its OCP wheels lag new Pythons: a release too new may have none yet |
+| build123d | 0.13.0 + cadquery-ocp-novtk 8.0.1.1.0, pinned in `mech/requirements.txt` (the project's file: raise the pins there, then rebuild and re-run the gates); build.cs creates `mech/.venv` on first run. `PAC_PYTHON` overrides the interpreter (tests, a shared venv) |
 | kicad-cli | `pcb export step` for mating boards (`references/pcb-bridge.md`); `build.cs` runs it for every `Board` in part.cs (`KICAD_CLI` overrides the lookup) |
 | Slicer | out of scope: `out/<body>.stl` is already in print orientation, on z = 0 |
 

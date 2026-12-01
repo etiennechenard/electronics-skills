@@ -18,6 +18,9 @@ repository.
 claude plugin install project-as-code@electronics-skills
 ```
 
+In ZCode: `zcode plugins install project-as-code@electronics-skills` (after
+the `zcode plugins marketplace add` below).
+
 ## The plugins
 
 | Plugin | What it does |
@@ -29,7 +32,7 @@ claude plugin install project-as-code@electronics-skills
 | [`pcb-as-code`](pcb-as-code/README.md) | Build hardware design-as-code: KiCad 10+ schematics and PCBs generated from a C# single source of truth, verified pin-by-pin, autorouted headlessly with FreeRouting, gated by ERC/DRC, exported to fab gerbers/BOM/renders, regenerated incrementally by one `make.cs` — with a `firmware-as-code` skill (the MCU pin header generated from the design, PlatformIO native tests and build as gated stages) and an `hw-review` skill that sweeps read-only reviewer agents over changed docs, design source, schematics and boards. |
 | [`visa`](visa/README.md) | Control VISA-addressable lab instruments (DMMs, scopes, power supplies, signal generators) over GPIB, USB-TMC, Serial/ASRL, and TCPIP/LXI: SCPI query/write/read, multi-command scripts, GPIB bus control, attribute access, USB-TMC control transfers, binary block transfers. |
 
-All six run on either harness — there is one edition of each plugin, not per-harness forks. Their runtime prerequisites (the .NET SDKs, Python 3.12 for build123d, the VISA driver, Micro-Cap 12 itself, vendor API keys) live in each plugin's own README.
+All six run on either harness — there is one edition of each plugin, not per-harness forks. Their runtime prerequisites (the .NET SDKs, Python for build123d, the VISA driver, Micro-Cap 12 itself, vendor API keys) live in each plugin's own README.
 
 ## Add the marketplace to Claude Code
 
@@ -53,6 +56,7 @@ claude plugin marketplace add C:\path\to\electronics-skills
 After installation, the marketplace lands under its **declared name** (`electronics-skills`), not the repository folder name. Install whichever plugins you need:
 
 ```
+claude plugin install project-as-code@electronics-skills
 claude plugin install visa@electronics-skills
 claude plugin install micro-cap@electronics-skills
 claude plugin install parts-search@electronics-skills
@@ -77,7 +81,7 @@ zcode plugins marketplace add https://github.com/etiennechenard/electronics-skil
 zcode plugins install visa@electronics-skills
 ```
 
-Or point the **`+`** button on **Settings → Plugin Management → Discover** at the repository URL, or at a local checkout of it. The listing shows all five plugins — install whichever you need. Installed plugins live under `%USERPROFILE%\.zcode\cli\plugins\cache\electronics-skills\<plugin>\<version>\`.
+Or point the **`+`** button on **Settings → Plugin Management → Discover** at the repository URL, or at a local checkout of it. The listing shows all six plugins — install whichever you need. Installed plugins live under `%USERPROFILE%\.zcode\cli\plugins\cache\electronics-skills\<plugin>\<version>\`.
 
 ## Update (ZCode)
 
@@ -85,7 +89,7 @@ Refresh or update the marketplace and its installed plugins from **Settings → 
 
 ## Next steps
 
-Runtime prerequisites and full usage live in each plugin's own README: **[micro-cap](micro-cap/README.md)**, **[3dpart-as-code](3dpart-as-code/README.md)**, **[parts-search](parts-search/README.md)**, **[pcb-as-code](pcb-as-code/README.md)**, and **[visa](visa/README.md)**.
+Runtime prerequisites and full usage live in each plugin's own README: **[project-as-code](project-as-code/README.md)** (start here), **[micro-cap](micro-cap/README.md)**, **[3dpart-as-code](3dpart-as-code/README.md)**, **[parts-search](parts-search/README.md)**, **[pcb-as-code](pcb-as-code/README.md)**, and **[visa](visa/README.md)**.
 
 ## Adding a plugin (maintainers)
 

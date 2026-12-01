@@ -6,8 +6,9 @@ classes with their patterns (track and via sizes, clearances) live in the
 project file, and DRC, `DsnWriter.Project` and `FabCheck.Project` all read
 them from there. The board holds:
 - the stackup;
-- GND zones. Unfilled outlines are fine: kicad-cli refills them for DRC and
-  gerbers;
+- GND zones. Unfilled outlines are fine: route.cs refills them and saves
+  the board (`pcb drc --refill-zones --save-board`), and DRC and the fab
+  exports use the fills as saved;
 - footprints embedded from the libraries (or board-only mechanics without
   symbols), placed by the generator's own layout code. Each footprint's
   path `"/" + uuid5(NS, "board|sym|ref")` links it to its symbol.
@@ -24,7 +25,8 @@ scratch would drop the copper and zone fills on every run, even for a silk
 tweak. The title block's revision (and the silk's, if the board shows
 one) comes from `DesignModel.Boards[name].Revision`. The `.kicad_pro` and
 `.kicad_dru` go next to the routed board (`pcb/<board>.kicad_pro`), written
-only on change too (`Files.WriteIfChanged`). Then hold the
+only on change too (`Files.WriteIfChanged`: the generator `#:include`s
+`pipeline.cs` for it). Then hold the
 project file to the fab: with `fab = FabRules.Load(<the project's pcb/fab.json>)`,
 `FabCheck.Project(<board>.kicad_pro, fab)` must be empty
 (`fabrication.md`).
@@ -72,4 +74,11 @@ The board writer is the project's own code: it is not a template, because
 placement and copper are per project. Write it on `Sx.Sexpr`, and test the
 transforms above on a synthetic footprint: a pad on the back, rotated, must
 land where `boardfile.cs` reads it back.
+
+A board that meets a printed case (a panel, a board on standoffs) takes
+the numbers both sides share (panel size, mounting holes, the outline's
+datum, the generators' page offset) from `pcb/tools/case.cs`: write it with this board's generator, a
+dependency-free `public static class Case` of constants that the
+generator `#:include`s; the case's part.cs uses it without including it,
+and the case's entry tools include it (3dpart-as-code's `pcb-bridge.md`).
 

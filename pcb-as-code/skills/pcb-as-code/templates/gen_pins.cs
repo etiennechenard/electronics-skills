@@ -4,9 +4,9 @@
 //   dotnet run pcb/tools/gen_pins.cs
 //
 // Writes firmware/include/pins.h (only when it changes) and prints
-// `PIN PROBLEMS: n`, exiting 1 when n > 0: a net on two GPIOs, two nets
-// with one C name, a rule naming a net or GPIO that does not exist, an
-// array with a gap. The header is committed, so `pio run` needs no .NET.
+// `PIN PROBLEMS: n`, exiting 1 when n > 0 (firmware-as-code's pins.md
+// lists them: a net on two GPIOs, a C-name clash, a rule naming a net or
+// GPIO that does not exist, an array with a gap, and more). The header is committed, so `pio run` needs no .NET.
 //
 // The project's settings are below (project-owned after kickoff, like
 // stages.cs): which board and part is the MCU, and how its nets become C
@@ -20,6 +20,7 @@
 #:include pipeline.cs
 #:include firmware.cs
 
+using System.Text.RegularExpressions;   // the PinRules recipes (Value, Gpio) use Regex
 using Firmware;
 
 // ------------------------------------------------------------------ //
@@ -33,6 +34,7 @@ var rules = new PinRules
     Rename = new Dictionary<string, string>(),   // e.g. ["USB_DP"] = "USB_DP"
     Arrays = [],                            // e.g. ["DIO"]: DIO1..DIO8 -> PIN_DIO_LIST
     Extra = new Dictionary<string, string>(),    // e.g. ["HEART"] = "PC13" (on the module)
+    Reserve = [],                           // e.g. ["PA13", "PA14"]: SWD with no net, never spare
 };
 const string Out = "firmware/include/pins.h";
 // ------------------------------------------------------------------ //

@@ -39,7 +39,8 @@ public sealed record Comp(
 /// (yyyy-mm-dd) for the title blocks, never the clock, so regenerating an
 /// unchanged design changes no file; and Ordered once boards of it were
 /// ordered: export then refuses fab output that differs from the committed
-/// one until the letter moves on.
+/// one (or the one in place) until the letter moves on, and refuses
+/// Ordered set back to false while the letter stays.
 public sealed record Revision(string Rev, string Date, bool Ordered = false);
 
 /// One board of the project.

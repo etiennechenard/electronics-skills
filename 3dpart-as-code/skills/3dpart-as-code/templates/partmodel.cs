@@ -144,8 +144,8 @@ public sealed class Model
     public IReadOnlyList<Measurement> Measurements { get; init; } = [];
     public IReadOnlyList<Annotation> Annotations { get; init; } = [];
     /// Files outside tools/ and parts/ the model or a script reads (board
-    /// files, imported STEPs), relative to mech/: an output older than one
-    /// is stale. The boards' .kicad_pcb files are added (AllInputs).
+    /// files, imported STEPs), relative to mech/: one whose content changed
+    /// since the build (sha256, build/inputs.json) makes it stale. The boards' .kicad_pcb files are added (AllInputs).
     public IReadOnlyList<string> Inputs { get; init; } = [];
     public IReadOnlyList<Board> Boards { get; init; } = [];
     public IReadOnlyList<AssemblyView> Views { get; init; } = [];

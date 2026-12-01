@@ -22,7 +22,7 @@ Mixed-signal too: digital primitives (gates, DFF/JKFF, tristate), 74xx library s
 | Requirement | Notes |
 |---|---|
 | Windows 10/11 x64 | Batch mode drives the 64-bit `mc12_64.exe`. |
-| Micro-Cap 12 | Installed at `C:\MC12` — the skill's verified paths assume this location. Verified on Micro-Cap 12.2.0.5 (64-bit), Windows 10. |
+| Micro-Cap 12 | Installed at `C:\MC12` — the skill's verified paths assume this location; elsewhere, set `MC12_EXE` to its `mc12_64.exe`. Verified on Micro-Cap 12.2.0.5 (64-bit), Windows 10. |
 | Nothing else | No SDK, no dependencies — the skill drives `mc12_64.exe` directly with built-in PowerShell. |
 
 ## Uninstall

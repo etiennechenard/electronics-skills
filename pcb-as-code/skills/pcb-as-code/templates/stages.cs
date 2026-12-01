@@ -48,13 +48,16 @@ public static class Stages
                 Inputs = ["pcb/*.kicad_sch", "pcb/*.kicad_pcb", "pcb/lib/**"],
                 Gate = @"TOTAL PROBLEMS: 0\b",
             },
+            // fab: the project's boards (pcb/<board>.kicad_pcb, .kicad_pro) in Args
+            // and Inputs; the example's leave with it in step 1
             new("fab", "pcb/tools/fabcheck.cs")
             {
                 Args = ["pcb/fab.json", "pcb/example.kicad_pcb"],
                 Inputs = ["pcb/fab.json", "pcb/example.kicad_pcb", "pcb/example.kicad_pro"],
                 Gate = @"FAB PROBLEMS: 0\b",
             },
-            // Firmware (firmware-as-code): uncomment once firmware/ exists.
+            // Firmware (firmware-as-code): fw-test once firmware/ exists; pins and
+            // fw-build once the MCU is placed in design.cs (gen_pins fails without it).
             // The pin header follows design.cs and the MCU's symbol; the
             // tests and the build follow every firmware source. A test
             // script that builds into the source tree lists that folder as
@@ -72,14 +75,15 @@ public static class Stages
             // },
             // new("fw-build", "pcb/tools/fwbuild.cs")
             // {
+            //     Args = ["--env", "<board env>"],   // one stage per target env
             //     Inputs = ["firmware/platformio.ini", "firmware/src/**", "firmware/lib/**", "firmware/include/**"],
             //     Gate = @"FIRMWARE BUILD PROBLEMS: 0\b",
             //     Cost = Cost.Slow,
             // },
             new("export", "pcb/tools/export.cs")
             {
-                Inputs = ["pcb/*.kicad_sch", "pcb/*.kicad_pcb", "pcb/*.kicad_pro", "pcb/lib/**"],
-                Outputs = ["pcb/gerbers/**", "pcb/renders/**", "pcb/schematics/**"],
+                Inputs = ["pcb/*.kicad_sch", "pcb/*.kicad_pcb", "pcb/*.kicad_pro", "pcb/*.kicad_dru", "pcb/fab.json", "pcb/lib/**"],
+                Outputs = ["pcb/gerbers/**", "pcb/renders/**", "pcb/schematics/**", "pcb/build/*-export-drc.json"],
             },
         ])
     {

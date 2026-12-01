@@ -8,12 +8,15 @@ namespace Part3dAsCode.Tests;
 
 public class GateTests : IDisposable
 {
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "part3dascode-gate-" + Guid.NewGuid().ToString("N")[..8]);
+    // mech/ inside a scratch root of its own, so a test that writes the
+    // project's pcb/ beside it (../pcb) stays inside the scratch root
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "part3dascode-gate-" + Guid.NewGuid().ToString("N")[..8]);
+    private string _dir => Path.Combine(_root, "mech");
     private Layout L => new(_dir);
 
     public void Dispose()
     {
-        try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
+        try { Directory.Delete(_root, recursive: true); } catch (IOException) { }
     }
 
     [Fact]
@@ -107,11 +110,23 @@ public class GateTests : IDisposable
         Assert.Empty(Gates.Stale(m, L, [out1]));
         File.WriteAllText(box, "# geometry, edited");
         Assert.Equal("parts/box.py changed since the build", Assert.Single(Gates.Stale(m, L, [out1])));
+        // a deleted input is stale too, though the glob no longer finds it
+        File.Delete(box);
+        Assert.Contains("parts/box.py is gone since the build", Gates.Stale(m, L, [out1]));
         File.WriteAllText(box, "# geometry");
+        // an input added since the build
+        Temp(L.Parts, "extra.py", "# new");
+        Assert.Contains("parts/extra.py is new since the build", Gates.Stale(m, L, [out1]));
+        File.Delete(Path.Combine(L.Parts, "extra.py"));
         // entry tools and reader-only libraries are not inputs
         File.WriteAllText(Path.Combine(L.Tools, "check.cs"), "#:sdk Microsoft.NET.Sdk\n// edited\n");
         File.WriteAllText(Path.Combine(L.Tools, "raster.cs"), "// renderer, edited");
         Assert.Empty(Gates.Stale(m, L, [out1]));
+        // a recorded input still on disk but no longer one (a library turned entry tool, a dropped #:include)
+        var good = BuildRecord.Hash(L, L.Inputs(m.AllInputs));
+        new BuildRecord(started, new Dictionary<string, string>(good) { ["tools/check.cs"] = "x" }).Save(L);
+        Assert.Equal("tools/check.cs is no longer an input", Assert.Single(Gates.Stale(m, L, [out1])));
+        new BuildRecord(started, good).Save(L);
         // an output written before the build started (an old fit report or render) is stale
         File.SetLastWriteTimeUtc(out1, started.AddMinutes(-5));
         Assert.Contains("is older than the build", Assert.Single(Gates.Stale(m, L, [out1])));
@@ -125,32 +140,38 @@ public class GateTests : IDisposable
         };
         withInput.Write(L.Params);
         Assert.Contains("input ..", Assert.Single(Gates.Stale(withInput, L, [out1])));
+        // a listed input recorded at the build, then deleted: reported once
+        var board = Path.GetFullPath(Path.Combine(L.Root, "../pcb/board.kicad_pcb"));
+        Directory.CreateDirectory(Path.GetDirectoryName(board)!);
+        File.WriteAllText(board, "(kicad_pcb)");
+        new BuildRecord(started, BuildRecord.Hash(L, L.Inputs(withInput.AllInputs))).Save(L);
+        Assert.Empty(Gates.Stale(withInput, L, [out1]));
+        File.Delete(board);
+        Assert.Contains("input ..", Assert.Single(Gates.Stale(withInput, L, [out1])));
     }
 
     [Fact]
     public void Inputs_followIncludesOutOfMech()
     {
         Temp(L.Tools, "part.cs", "#:include ../../pcb/tools/case.cs\n// model");
-        Temp(L.Tools, "build.cs", "#:sdk Microsoft.NET.Sdk\n#:include part.cs\n#:include stl.cs\n#:include ../../pcb/tools/board.cs\n");
+        Temp(L.Tools, "build.cs", "#:sdk Microsoft.NET.Sdk\n#:include part.cs\n#:include stl.cs\n#:include pipeline.cs\n#:include stages.cs\n#:include ../../pcb/tools/board.cs\n");
+        Temp(L.Tools, "stages.cs", "// make.cs's stage list");
         Temp(L.Tools, "stl.cs", "// reader only");
         Temp(L.Tools, "pipeline.cs", "// make.cs's runner");
-        var pcbTools = Path.Combine(_dir, "..", "pcb", "tools");
+        Temp(L.Tools, "export.cs", "#:sdk Microsoft.NET.Sdk\n#:include zip.cs\n");
+        Temp(L.Tools, "zip.cs", "// a helper only export.cs includes");
+        var pcbTools = Path.Combine(_root, "pcb", "tools");
         Temp(pcbTools, "case.cs", "namespace Case;");
         Temp(pcbTools, "board.cs", "namespace Board;");
-        try
-        {
-            var names = L.Inputs().Select(Path.GetFileName).ToList();
-            Assert.Contains("part.cs", names);
-            Assert.Contains("case.cs", names);    // included by part.cs
-            Assert.Contains("board.cs", names);   // included by an entry tool
-            Assert.DoesNotContain("build.cs", names);
-            Assert.DoesNotContain("stl.cs", names);
-            Assert.DoesNotContain("pipeline.cs", names);
-        }
-        finally
-        {
-            Directory.Delete(Path.Combine(_dir, "..", "pcb"), recursive: true);
-        }
+        var names = L.Inputs().Select(Path.GetFileName).ToList();
+        Assert.Contains("part.cs", names);
+        Assert.Contains("case.cs", names);    // included by part.cs
+        Assert.Contains("board.cs", names);   // included by an entry tool
+        Assert.DoesNotContain("build.cs", names);
+        Assert.DoesNotContain("stl.cs", names);
+        Assert.DoesNotContain("pipeline.cs", names);
+        Assert.DoesNotContain("zip.cs", names);   // build.cs does not include it
+        Assert.DoesNotContain("stages.cs", names);
     }
 
     [Fact]

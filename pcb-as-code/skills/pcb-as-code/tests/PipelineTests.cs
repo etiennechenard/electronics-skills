@@ -142,6 +142,44 @@ public class PipelineTests : IDisposable
     }
 
     [Fact]
+    public void Runner_aStageThatWritesNoneOfItsOutputsWarnsAndStaysFresh()
+    {
+        Put("tools/a.cs", "");
+        Put("in.txt", "abc");
+        var plan = new Plan(_root, ".stamps",
+            [new("a", "tools/a.cs") { Inputs = ["in.txt"], Outputs = ["build/none/*.txt"] }]);
+        var ran = new List<string>();
+        var log = new StringWriter();
+        var r = new Runner(plan, log) { Exec = (s, tool, cwd) => { ran.Add(s.Name); return (0, ""); } };
+        Assert.Equal(0, r.Make());
+        Assert.Contains("wrote none of its Outputs (build/none/*.txt)", log.ToString());
+        Assert.Null(r.Status()[0].Reason);
+        ran.Clear();
+        Assert.Equal(0, r.Make());
+        Assert.Empty(ran);
+    }
+
+    [Fact]
+    public void Runner_aChangedGateArgumentOrOutputMakesTheStageStale()
+    {
+        Put("tools/a.cs", "");
+        Put("in.txt", "abc");
+        Runner R(string gate, params string[] args) => new(new Plan(_root, ".stamps",
+            [new("a", "tools/a.cs") { Inputs = ["in.txt"], Args = args, Gate = gate }]), new StringWriter())
+            { Exec = (s, tool, cwd) => (0, "PROBLEMS: 0\n") };
+        Assert.Equal(0, R(@"PROBLEMS: 0\b", "x").Make());
+        Assert.Null(R(@"PROBLEMS: 0\b", "x").Status()[0].Reason);
+        Assert.Equal("arguments, gate, outputs or folder changed", R(@"PROBLEMS: 0", "x").Status()[0].Reason);
+        Assert.Equal("arguments, gate, outputs or folder changed", R(@"PROBLEMS: 0\b", "y").Status()[0].Reason);
+        var withOutput = new Runner(new Plan(_root, ".stamps",
+            [new("a", "tools/a.cs") { Inputs = ["in.txt"], Args = ["x"], Gate = @"PROBLEMS: 0\b", Outputs = ["build/*.txt"] }]), new StringWriter());
+        Assert.Equal("arguments, gate, outputs or folder changed", withOutput.Status()[0].Reason);
+        var withCwd = new Runner(new Plan(_root, ".stamps",
+            [new("a", "tools/a.cs") { Inputs = ["in.txt"], Args = ["x"], Gate = @"PROBLEMS: 0\b", Cwd = "tools" }]), new StringWriter());
+        Assert.Equal("arguments, gate, outputs or folder changed", withCwd.Status()[0].Reason);
+    }
+
+    [Fact]
     public void Runner_stopsWhereTheOutputsCameOutTheSame()
     {
         var (r, ran, _) = Project();
@@ -245,21 +283,90 @@ public class PipelineTests : IDisposable
     }
 
     [Fact]
+    public void Make_listAndDryRunRunNothingAndAMissingDownstreamIsSkipped()
+    {
+        Project();
+        var plan = new Plan(_root, ".stamps",
+        [
+            new("a", "tools/a.cs") { Inputs = ["in.txt"], Outputs = ["build/mid.txt"], Gate = @"PROBLEMS: 0\b" },
+            new("b", "tools/b.cs") { Args = ["--x"], Inputs = ["build/mid.txt"], Cost = Cost.Slow },
+        ])
+        { Downstream = ["mech/tools/make.cs"] };   // not there: skipped, never an error
+        var o = new StringWriter();
+        Assert.Equal(0, Make.Run(["--list"], plan, o));
+        var list = o.ToString();
+        Assert.Contains("a: dotnet run tools/a.cs", list);
+        Assert.Contains("b: dotnet run tools/b.cs -- --x [slow]", list);
+        Assert.Contains("  after: a", list);
+        Assert.Contains("  inputs: in.txt, tools/a.cs, tools/lib.cs", list);
+        Assert.Contains(@"  gate: /PROBLEMS: 0\b/", list);
+        o = new StringWriter();
+        Assert.Equal(0, Make.Run(["--dry-run"], plan, o));
+        Assert.Contains("would run: a (never run)", o.ToString());
+        Assert.Contains("would run: b (never run) [slow]", o.ToString());
+        Assert.DoesNotContain("downstream:", o.ToString());
+        Assert.False(File.Exists(P("build/mid.txt")));   // nothing ran
+        o = new StringWriter();
+        Assert.Equal(0, Make.Run(["--status"], plan, o));
+        Assert.Contains("STALE STAGES: 2", o.ToString());
+    }
+
+    [Fact]
+    public void Make_statusCountsADownstreamThatCannotReportAsStale()
+    {
+        Project();
+        var plan = new Plan(_root, ".stamps", []) { Downstream = ["mech/tools/make.cs"] };
+        // a downstream make.cs that does not compile: its --status prints no count
+        Put("mech/tools/make.cs", "this is not C#\n");
+        var o = new StringWriter();
+        Assert.Equal(0, Make.Run(["--status"], plan, o));
+        Assert.Contains("STALE: mech/tools/make.cs (its --status exited", o.ToString());
+        Assert.Contains("STALE STAGES: 1", o.ToString());
+    }
+
+    [Fact]
+    public void Make_statusSumsADownstreamCountAndRelaysItsRunningMake()
+    {
+        Project();
+        var plan = new Plan(_root, ".stamps", []) { Downstream = ["mech/tools/make.cs"] };
+        Put("mech/tools/make.cs", "System.Console.WriteLine(\"STALE: x (y changed)\");" + "\n"
+            + "System.Console.WriteLine(\"NESTED STALE: 2\");" + "\n");
+        var o = new StringWriter();
+        Assert.Equal(0, Make.Run(["--status"], plan, o));
+        Assert.Contains("STALE: x (y changed)", o.ToString());
+        Assert.Contains("STALE STAGES: 2", o.ToString());
+        Put("mech/tools/make.cs", "System.Console.WriteLine(\"MAKE RUNNING (pid 1)\");" + "\n"
+            + "System.Console.WriteLine(\"  sim/make.cs: MAKE RUNNING (pid 2)\");" + "\n");   // relayed from its own downstream
+        o = new StringWriter();
+        Assert.Equal(0, Make.Run(["--status"], plan, o));
+        Assert.Contains("  mech/tools/make.cs: MAKE RUNNING (pid 1)", o.ToString());
+        Assert.Contains("  mech/tools/make.cs: sim/make.cs: MAKE RUNNING (pid 2)", o.ToString());
+        Assert.Contains("STALE STAGES: 0", o.ToString());
+    }
+
+    [Fact]
     public void Make_aLiveLockMakesStatusReportARunningMake()
     {
         Project();
         var plan = new Plan(_root, ".stamps", [new("a", "tools/a.cs")]);
-        // a pid that is alive and not ours: the test host's parent is not
-        // guaranteed, so start a short-lived child that waits.
-        var psi = new System.Diagnostics.ProcessStartInfo("dotnet", "--info") { RedirectStandardOutput = true, UseShellExecute = false };
-        using var child = System.Diagnostics.Process.Start(psi)!;
-        Put(".stamps/make.lock", child.Id.ToString());
+        // a pid that is alive and not ours: a child that waits on its stdin
+        // (git hash-object --stdin, which needs no repository) until the test closes it
+        var psi = new System.Diagnostics.ProcessStartInfo("git", "hash-object --stdin")
+            { RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false };
+        System.Diagnostics.Process child;
+        try { child = System.Diagnostics.Process.Start(psi)!; }
+        catch (System.ComponentModel.Win32Exception) { return; }   // no git
+        using (child)
+        {
+            Put(".stamps/make.lock", child.Id.ToString());
+            var o0 = new StringWriter();
+            Make.Run(["--status"], plan, o0);
+            Assert.Contains($"MAKE RUNNING (pid {child.Id})", o0.ToString());
+            child.StandardInput.Close();
+            child.StandardOutput.ReadToEnd();
+            child.WaitForExit();
+        }
         var o = new StringWriter();
-        Make.Run(["--status"], plan, o);
-        child.StandardOutput.ReadToEnd();
-        child.WaitForExit();
-        // either it was still alive (reported) or it had already exited (stale lock ignored)
-        Assert.True(o.ToString().Contains("MAKE RUNNING") || o.ToString().Contains("STALE STAGES: 1"), o.ToString());
         o = new StringWriter();
         Make.Run(["--status"], plan, o); // the child is gone: the lock is stale
         Assert.Contains("STALE STAGES: 1", o.ToString());
@@ -270,6 +377,8 @@ public class PipelineTests : IDisposable
     {
         Put(".stamps/x.json", "{ not json");
         Assert.Null(Stamp.Load(P(".stamps/x.json")));
+        Put(".stamps/y.json", "{ \"a\": 1, \"a\": 2 }");   // a key written twice
+        Assert.Null(Stamp.Load(P(".stamps/y.json")));
         Assert.Null(Stamp.Load(P(".stamps/none.json")));
     }
 

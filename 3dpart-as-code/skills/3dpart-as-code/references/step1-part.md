@@ -4,6 +4,17 @@
 geometry scripts read it as `build/params.json`; the gates read it
 directly. Copy the example's shape and replace its content.
 
+In a board project, first fill `docs/mech.md`'s `TBD` board answers
+from the routed boards, and write `pcb/tools/case.cs` when the boards'
+step has not (`pcb-bridge.md`: what it holds, and the csproj and entry
+tool lines that include it).
+
+Once `dotnet run mech/tools/build.cs` passes on the project's own
+`part.cs` and scripts (BUILD PROBLEMS: 0, step 2), delete the example:
+`mech/parts/bracket.py` and `mech/out/` (the example's exports, which
+the project's export writes anew; the kickoff kept them so the pipeline stayed green until now). The copy in
+`mech/tools/tests/example/` stays: it is the pipeline tests' fixture.
+
 ## Parameters
 
 ```csharp
@@ -130,8 +141,12 @@ tune; a parameter with none shows no `#`.
 
 - `Envelope = new(x, y, z)` — the user's printer.
 - `Inputs = ["../pcb/controller.kicad_pcb"]` — files outside tools/ and
-  parts/ the model or a script reads; an output older than one is stale.
-  The boards' files are added without listing them.
+  parts/ the model or a script reads; a change to one's content makes the
+  build stale (for make.cs too once the file is in the build stage's
+  `Inputs` in `mech/tools/stages.cs`).
+  The `Boards` the model declares are added to the build's own record
+  without listing them; make.cs still needs every board file in the build
+  stage's `Inputs` in `mech/tools/stages.cs` (`pcb-bridge.md`).
 - `Tolerance` / `AngularTolerance` — STL chord error (default 0.01 mm) and
   angle (0.1 rad). Coarser for very large parts if the STL gets huge.
 

@@ -2,7 +2,8 @@
 
 This folder holds the canonical copies of files that more than one plugin
 ships. Each plugin installs on its own, so each needs its own copy. The
-copies must stay byte-identical: `SharedCopyTests` in each plugin's suite
+copies must stay byte-identical: `SharedCopyTests` in pcb-as-code's and
+3dpart-as-code's suites (DoctorTests' brief check in project-as-code's)
 fails when one drifts.
 
 | File | Shipped as |
@@ -26,4 +27,4 @@ cp shared/stale-status.sh pcb-as-code/hooks/
 cp shared/stale-status.sh 3dpart-as-code/hooks/
 ```
 
-Then run both suites.
+Then run the three suites.

@@ -1,7 +1,8 @@
 // The gates: dimensions probed off the solids vs part.cs (DIM), where the
 // critical numbers came from (in reproduce mode, part of DIM), the printed
-// meshes (MESH), the fit and sweep results (FIT), and staleness — no output
-// older than an input it derives from. Each gate returns its problems;
+// meshes (MESH), the fit and sweep results (FIT), and staleness — every
+// input as it was when the last good build started (by content), every
+// output written since. Each gate returns its problems;
 // Report prints them with the one greppable `<GATE> PROBLEMS: n` line.
 // Console text stays ASCII: Windows pipes default to the OEM code page.
 //
@@ -191,8 +192,12 @@ public static class Gates
                 bad.Add($"{f} is new since the build");
             else if (was != h)
                 bad.Add($"{f} changed since the build");
-        foreach (var f in rec.Inputs.Keys.Where(f => !now.ContainsKey(f) && File.Exists(Path.Combine(l.Root, f))))
-            bad.Add($"{f} is no longer an input");
+        var listedMissing = inputs.Where(f => !File.Exists(f)).Select(f => Path.GetFullPath(f)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in rec.Inputs.Keys.Where(f => !now.ContainsKey(f)))
+            if (File.Exists(Path.Combine(l.Root, f)))
+                bad.Add($"{f} is no longer an input");
+            else if (!listedMissing.Contains(Path.GetFullPath(Path.Combine(l.Root, f))))
+                bad.Add($"{f} is gone since the build");   // a listed input already reported as missing
         foreach (var o in outputs)
             if (!File.Exists(o))
                 bad.Add($"{Path.GetRelativePath(l.Root, o)} missing");
@@ -214,7 +219,8 @@ public static class Gates
 /// What the last good build was made from: build/inputs.json, the time the
 /// build started and the sha256 of every input (paths relative to mech/).
 /// build.cs writes it last, only when the build has no problems; a build
-/// starts by emptying build/, so a failed build leaves no record.
+/// that runs starts by emptying build/, so a failed build leaves no record
+/// (a MODEL refusal stops before that and leaves the last good one).
 public sealed record BuildRecord(DateTime Started, IReadOnlyDictionary<string, string> Inputs)
 {
     public static string PathOf(Layout l) => Path.Combine(l.Build, "inputs.json");
@@ -259,7 +265,7 @@ public sealed record BuildRecord(DateTime Started, IReadOnlyDictionary<string, s
             return new(started, r.GetProperty("inputs").EnumerateObject()
                 .ToDictionary(e => e.Name, e => e.Value.GetString() ?? "", StringComparer.OrdinalIgnoreCase));
         }
-        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentNullException)
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentException)
         {
             return null;
         }

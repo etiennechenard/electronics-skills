@@ -10,7 +10,12 @@
 //   - verify.cs (when the project has one) and fabcheck.cs (when pcb/fab.json
 //     exists) pass;
 //   - no fab file of a revision marked Ordered in design.cs changes (the
-//     manifest committed at HEAD and the one in place are both checked).
+//     manifest committed at HEAD and the one in place are both checked);
+//   - each routed board has the pads of the generator's placed board
+//     (pcb/build/<board>.placed.kicad_pcb, when it exists), and its last
+//     route was not rejected (no pcb/build/<board>.rejected.kicad_pcb): a
+//     route that failed leaves the old routing in place, and it is not
+//     exported.
 //
 // Every output is replaced only when its content changes (date lines
 // ignored), so an export of unchanged boards leaves no diff:
@@ -55,6 +60,25 @@ string Pcb(string b) => Path.Combine(pcbDir, b + ".kicad_pcb");
 
 // ---------------------------------------------------------------- gates
 Directory.CreateDirectory(build);
+foreach (var b in boards)
+{
+    var placed = Path.Combine(build, b + ".placed.kicad_pcb");
+    if (!File.Exists(Pcb(b)))
+    {
+        Console.Error.WriteLine($"{b}: no pcb/{b}.kicad_pcb: generate and route it (route.cs {b}), then export");
+        return 1;
+    }
+    if (File.Exists(placed) && !PcbFile.Board.Load(placed).PadSignature().SequenceEqual(PcbFile.Board.Load(Pcb(b)).PadSignature()))
+    {
+        Console.Error.WriteLine($"{b}: pcb/{b}.kicad_pcb does not have the pads of {placed}: route it (route.cs {b}), then export");
+        return 1;
+    }
+    if (File.Exists(Path.Combine(build, b + ".rejected.kicad_pcb")))
+    {
+        Console.Error.WriteLine($"{b}: the last route was rejected (pcb/build/{b}.rejected.kicad_pcb): fix it, route again (route.cs {b}), then export");
+        return 1;
+    }
+}
 int dirty = 0;
 foreach (var b in boards)
 {
@@ -83,9 +107,13 @@ if (File.Exists(fabJson) && Child("pcb/tools/fabcheck.cs", ["pcb/fab.json", .. b
 // -------------------------------------------------------------- outputs
 if (Directory.Exists(scratch))
     Directory.Delete(scratch, recursive: true);
-foreach (var b in boards)
-    if (!Gerbers(b))
-        return 1;
+// every board's fab folder is exported and judged before any is moved
+// into place: one refused board leaves all of them as they were
+var place = boards.Select(Gerbers).ToList();
+if (place.Any(p => p is null))
+    return 1;
+foreach (var p in place)
+    p!();
 foreach (var b in boards)
 {
     Renders(b);
@@ -95,10 +123,25 @@ Directory.Delete(scratch, recursive: true);
 Console.WriteLine("EXPORT OK");
 return 0;
 
+// The upload zip holds exactly the fab files beside it, entry for entry
+// (names and sizes): a zip replaced by hand is written again.
+static bool ZipMatches(string zip, string dir, IEnumerable<string> files)
+{
+    try
+    {
+        using var z = ZipFile.OpenRead(zip);
+        var want = files.Select(Path.GetFileName).ToHashSet(StringComparer.Ordinal);
+        return z.Entries.Count == want.Count
+            && z.Entries.All(e => want.Contains(e.FullName) && e.Length == new FileInfo(Path.Combine(dir, e.FullName)).Length);
+    }
+    catch (InvalidDataException) { return false; }
+}
+
 // The fab folder, exported into pcb/build/export/<board>/ and judged by its
-// manifest: refused when it changes an ordered revision's fab files, left
-// alone when its fab files match the folder in place, else swapped in whole.
-bool Gerbers(string name)
+// manifest: refused (null) when it changes an ordered revision's fab files;
+// else the action that leaves the folder in place alone when its fab files
+// match, or swaps it in whole.
+Action? Gerbers(string name)
 {
     var dst = Path.Combine(pcbDir, "gerbers", name);
     var dir = Path.Combine(scratch, name);
@@ -123,20 +166,35 @@ bool Gerbers(string name)
     if (message is not null)
         (refuse ? Console.Error : Console.Out).WriteLine((refuse ? "REFUSED: " : "warning: ") + message);
     if (refuse)
-        return false;
+        return null;
     var json = manifest.ToJson();
-    if (File.Exists(current) && File.ReadAllText(current) == json)
+    // line ends dropped: a checkout with core.autocrlf writes the committed
+    // manifest with CRLF, and that is the same manifest
+    var old = File.Exists(current) ? File.ReadAllText(current) : null;
+    // a fab file deleted or edited by hand is written again, though the manifest is the same
+    bool complete = files.All(f => File.Exists(Path.Combine(dst, Path.GetFileName(f)))) && File.Exists(Path.Combine(dst, name + ".zip"))
+        && manifest.Files.All(f => FabManifest.ContentHash(Path.Combine(dst, f.Key)) == f.Value)
+        && ZipMatches(Path.Combine(dst, name + ".zip"), dst, files);
+    if (complete && old is not null && old.Replace("\r\n", "\n") == json.Replace("\r\n", "\n"))
+        return () => Console.WriteLine($"{name,-12} gerbers: unchanged (rev {rev.Rev})");
+    // the same fab files under a changed record (Ordered set): only the
+    // manifest is rewritten, the files keep their bytes and dates
+    if (complete && FabManifest.Parse(old) is { } was && was.Files.Count == manifest.Files.Count
+        && was.Files.All(f => manifest.Files.TryGetValue(f.Key, out var h) && h == f.Value))
+        return () =>
+        {
+            File.WriteAllText(current, json);
+            Console.WriteLine($"{name,-12} gerbers: unchanged, manifest updated (rev {rev.Rev}{(rev.Ordered ? ", ordered" : "")})");
+        };
+    return () =>
     {
-        Console.WriteLine($"{name,-12} gerbers: unchanged (rev {rev.Rev})");
-        return true;
-    }
-    File.WriteAllText(Path.Combine(dir, "manifest.json"), json);
-    if (Directory.Exists(dst))
-        Directory.Delete(dst, recursive: true);
-    Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-    Directory.Move(dir, dst);
-    Console.WriteLine($"{name,-12} gerbers: {files.Count} files written (rev {rev.Rev})");
-    return true;
+        File.WriteAllText(Path.Combine(dir, "manifest.json"), json);
+        if (Directory.Exists(dst))
+            Directory.Delete(dst, recursive: true);
+        Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+        Directory.Move(dir, dst);
+        Console.WriteLine($"{name,-12} gerbers: {files.Count} fab files written, with the zip and manifest (rev {rev.Rev})");
+    };
 }
 
 // The board's layer table: every copper layer (inner ones included), masks,

@@ -21,12 +21,13 @@ public sealed record Usage(string What, long Used, long Total)
 
 public static class Pio
 {
-    /// pio: $PLATFORMIO_EXE, then PATH, then the installer's virtualenv
-    /// (~/.platformio/penv). Null when none is found.
-    public static string? Find(string? path = null, string? home = null)
+    /// pio: $PLATFORMIO_EXE (or `exe`), then PATH, then the installer's
+    /// virtualenv (~/.platformio/penv). Null when none is found.
+    public static string? Find(string? path = null, string? home = null, string? exe = null)
     {
-        if (Environment.GetEnvironmentVariable("PLATFORMIO_EXE") is { Length: > 0 } env && File.Exists(env))
-            return env;
+        exe ??= Environment.GetEnvironmentVariable("PLATFORMIO_EXE");
+        if (exe is { Length: > 0 } && File.Exists(exe))
+            return exe;
         var names = OperatingSystem.IsWindows() ? new[] { "pio.exe", "platformio.exe" } : ["pio", "platformio"];
         foreach (var dir in (path ?? Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
             foreach (var n in names)
@@ -39,17 +40,43 @@ public static class Pio
 
     /// The RAM and Flash lines of `pio run`:
     /// "Flash: [=====     ]  48.5% (used 31816 bytes from 65536 bytes)".
+    /// A run of several envs prints one pair per env: the fullest of each
+    /// kind is returned, so the budget judges the env closest to its limit.
     public static (Usage? Ram, Usage? Flash) ParseSize(string output)
     {
         Usage? Get(string what) =>
             Regex.Matches(output, $@"^{what}:.*?\(used (\d+) bytes from (\d+) bytes\)", RegexOptions.Multiline)
-                .LastOrDefault() is { } m
-                ? new Usage(what, long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture))
-                : null;
+                .Select(m => new Usage(what, long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), long.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)))
+                .MaxBy(u => u.Percent);
         return (Get("RAM"), Get("Flash"));
     }
 
-    /// Run a program, echoing its output; returns the exit code and the text.
+    /// fwbuild's verdict on a `pio run`: a failed build, a missing size line
+    /// (after a good build), or flash or RAM over its budget, in percent.
+    public static List<string> Judge(int code, string output, double flashMax, double ramMax, TextWriter? log = null)
+    {
+        var problems = new List<string>();
+        if (code != 0)
+            problems.Add($"pio run failed (exit {code})");
+        var (ram, flash) = ParseSize(output);
+        foreach (var (u, max, what) in new[] { (flash, flashMax, "Flash"), (ram, ramMax, "RAM") })
+        {
+            if (u is null)
+            {
+                if (code == 0) problems.Add($"no {what} line in pio's output");
+                continue;
+            }
+            log?.WriteLine(FormattableString.Invariant($"{u}, budget {max:0} %"));
+            if (u.Percent > max)
+                problems.Add(FormattableString.Invariant($"{what} at {u.Percent:0.0} % is over its {max:0} % budget"));
+        }
+        return problems;
+    }
+
+    public const string Missing = "pio not found: install PlatformIO Core with its installer script (pio lands in ~/.platformio/penv), "
+        + "or pip install platformio with Python's Scripts folder on PATH, or set PLATFORMIO_EXE";
+
+    /// Run a program, echoing its output (127 when it cannot start).
     public static (int Code, string Output) Run(string exe, IEnumerable<string> args, string cwd)
     {
         var psi = new ProcessStartInfo(exe)
@@ -69,7 +96,12 @@ public static class Pio
         }
         p.OutputDataReceived += (_, e) => Line(e.Data);
         p.ErrorDataReceived += (_, e) => Line(e.Data);
-        p.Start();
+        try { p.Start(); }
+        catch (System.ComponentModel.Win32Exception e)   // no such program: a failed run, not a crash
+        {
+            Line($"{exe}: {e.Message}");
+            return (127, sb.ToString());
+        }
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
         p.WaitForExit();
@@ -87,22 +119,28 @@ public static class TestOutput
     ///   Unity:      "12 Tests 1 Failures 0 Ignored"
     ///   plain:      "gpib sim: 210 checks, 0 failures"
     /// `pio test` prints Unity's lines and then its own summary of the same
-    /// tests: when a PlatformIO summary is there, only it counts.
+    /// tests: when a PlatformIO summary is there, it gives the count, and the
+    /// failures are the larger of its and the Unity lines' (a failure in
+    /// another Unity harness still fails). The plain "checks" lines are
+    /// another harness's, always added.
     public static TestResult Parse(string output)
     {
         int I(Group g) => int.Parse(g.Value, CultureInfo.InvariantCulture);
         var pio = new TestResult(0, 0, 0);
-        var other = new TestResult(0, 0, 0);
+        var unity = new TestResult(0, 0, 0);
+        var plain = new TestResult(0, 0, 0);
         foreach (var line in output.Split('\n'))
         {
             Match m;
             if ((m = Regex.Match(line, @"(\d+) test cases?:(.*)")).Success)
                 pio = new(pio.Summaries + 1, pio.Tests + I(m.Groups[1]),
                     pio.Failures + Regex.Matches(m.Groups[2].Value, @"(\d+) (failed|errored)").Sum(f => I(f.Groups[1])));
-            else if ((m = Regex.Match(line, @"\b(\d+) Tests (\d+) Failures\b")).Success
-                  || (m = Regex.Match(line, @"\b(\d+) checks?, (\d+) failures?\b")).Success)
-                other = new(other.Summaries + 1, other.Tests + I(m.Groups[1]), other.Failures + I(m.Groups[2]));
+            else if ((m = Regex.Match(line, @"\b(\d+) Tests (\d+) Failures\b")).Success)
+                unity = new(unity.Summaries + 1, unity.Tests + I(m.Groups[1]), unity.Failures + I(m.Groups[2]));
+            else if ((m = Regex.Match(line, @"\b(\d+) checks?, (\d+) failures?\b")).Success)
+                plain = new(plain.Summaries + 1, plain.Tests + I(m.Groups[1]), plain.Failures + I(m.Groups[2]));
         }
-        return pio.Summaries > 0 ? pio : other;
+        var first = pio.Summaries > 0 ? pio with { Failures = Math.Max(pio.Failures, unity.Failures) } : unity;
+        return new(first.Summaries + plain.Summaries, first.Tests + plain.Tests, first.Failures + plain.Failures);
     }
 }

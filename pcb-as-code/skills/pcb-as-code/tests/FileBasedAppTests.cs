@@ -15,6 +15,10 @@ public class FileBasedAppTests : IDisposable
 
     public void Dispose()
     {
+        if (!Directory.Exists(_dir))
+            return;
+        foreach (var f in Directory.EnumerateFiles(_dir, "*", SearchOption.AllDirectories))
+            File.SetAttributes(f, FileAttributes.Normal);   // git's objects are read-only
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
     }
 
@@ -117,9 +121,32 @@ public class FileBasedAppTests : IDisposable
     }
 
     [Fact]
+    public async Task FwBuild_refusesABadBudgetOrArgument()
+    {
+        if (!DotnetOnPath() || FindUp("templates", "fwbuild.cs") is null)
+            return;
+        var tools = Path.Combine(_dir, "pcb", "tools");
+        Directory.CreateDirectory(tools);
+        foreach (var f in new[] { "pio.cs", "fwbuild.cs" })
+            File.Copy(Tool(f), Path.Combine(tools, f));
+        var fwbuild = Path.Combine(tools, "fwbuild.cs");
+        var (rc, _, stderr) = await Run(fwbuild, "--flash", "NaN");   // would disable the budget
+        Assert.Equal(2, rc);
+        Assert.Contains("percentage", stderr);
+        (rc, _, stderr) = await Run(fwbuild, "--ram", "120");
+        Assert.Equal(2, rc);
+        (rc, _, stderr) = await Run(fwbuild, "--bogus");
+        Assert.Equal(2, rc);
+        Assert.Contains("unknown argument --bogus", stderr);
+    }
+
+    [Fact]
     public async Task RouteAndExport_keepTheCopperWriteOnlyOnChangeAndGuardAnOrderedRevision()
     {
         if (!DotnetOnPath() || !KicadTests.KiCadInstalled)
+            return;
+        // the template's example board and revision: in a project, design.cs is the project's
+        if (FindUp("templates", "route.cs") is null)
             return;
         var pcb = Path.Combine(_dir, "pcb");
         var tools = Path.Combine(pcb, "tools");
@@ -140,13 +167,22 @@ public class FileBasedAppTests : IDisposable
         var (rc, stdout, stderr) = await Run(route, "example");
         Assert.True(rc == 0, $"route.cs exited {rc}\nstdout: {stdout}\nstderr: {stderr}");
         Assert.Contains("copper kept from", stdout);
+        (rc, _, stderr) = await Run(route, "example", "--passes");   // a flag with no value
+        Assert.Equal(2, rc);
+        Assert.Contains("--passes needs a value", stderr);
+        (rc, _, stderr) = await Run(route, "example", "--passes", "abc");
+        Assert.Equal(2, rc);
+        Assert.Contains("whole number", stderr);
         (rc, stdout, _) = await Run(route, "example");
         Assert.Equal(0, rc);
         Assert.Contains("unchanged", stdout);
 
         // export: gates pass (no verify.cs, no fab.json), outputs written once
+        File.WriteAllText(Path.Combine(pcb, "example.kicad_sch"), KicadTests.MinimalSchematic);
         (rc, stdout, stderr) = await Run(export);
         Assert.True(rc == 0, $"export.cs exited {rc}\nstdout: {stdout}\nstderr: {stderr}");
+        Assert.Contains("schematic pdf: written", stdout);
+        Assert.True(File.Exists(Path.Combine(pcb, "schematics", "example.pdf")));
         Assert.Contains("EXPORT OK", stdout);
         Assert.True(File.Exists(Path.Combine(pcb, "gerbers", "example", "manifest.json")));
         Assert.True(File.Exists(Path.Combine(pcb, "gerbers", "example", "example-bom.csv")));
@@ -155,14 +191,86 @@ public class FileBasedAppTests : IDisposable
         Assert.Equal(0, rc);
         Assert.Contains("gerbers: unchanged", stdout);
         Assert.Contains("renders: 0 written", stdout);
+        Assert.Contains("schematic pdf: unchanged", stdout);
+        // a manifest checked out with CRLF line ends is the same manifest
+        var mf = Path.Combine(pcb, "gerbers", "example", "manifest.json");
+        File.WriteAllText(mf, File.ReadAllText(mf).Replace("\r\n", "\n").Replace("\n", "\r\n"));
+        (rc, stdout, _) = await Run(export);
+        Assert.Equal(0, rc);
+        Assert.Contains("gerbers: unchanged (rev", stdout);
+        // a fab file deleted by hand is written again
+        var zip = Path.Combine(pcb, "gerbers", "example", "example.zip");
+        var map = Directory.GetFiles(Path.Combine(pcb, "gerbers", "example"), "*.pdf").First();   // the drill map, not in the manifest
+        File.Delete(zip);
+        File.Delete(map);
+        (rc, _, _) = await Run(export);
+        Assert.Equal(0, rc);
+        Assert.True(File.Exists(zip));
+        Assert.True(File.Exists(map));
+        var bom = Path.Combine(pcb, "gerbers", "example", "example-bom.csv");
+        var bomText = File.ReadAllText(bom);
+        File.AppendAllText(bom, "hand,edit" + Environment.NewLine);
+        (rc, _, _) = await Run(export);
+        Assert.Equal(0, rc);
+        Assert.Equal(bomText, File.ReadAllText(bom));
+        File.Delete(zip);   // a zip replaced by hand, with other entries
+        using (var z = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+            z.CreateEntry("other.txt");
+        (rc, _, _) = await Run(export);
+        Assert.Equal(0, rc);
+        using (var z = System.IO.Compression.ZipFile.OpenRead(zip))
+            Assert.DoesNotContain(z.Entries, e => e.FullName == "other.txt");
+        // a placed board whose pads moved since the route: the old routing is not exported
+        File.WriteAllText(placed, RouterTests.Placed.Replace("(at 105 105)", "(at 105 106)"));
+        (rc, _, stderr) = await Run(export);
+        Assert.Equal(1, rc);
+        Assert.Contains("does not have the pads", stderr);
+        File.WriteAllText(placed, RouterTests.Placed);
+        // the last route was rejected (same pads, a DRC error): the old routing is not exported either
+        var rejected = Path.Combine(pcb, "build", "example.rejected.kicad_pcb");
+        File.WriteAllText(rejected, RouterTests.Routed);
+        (rc, _, stderr) = await Run(export);
+        Assert.Equal(1, rc);
+        Assert.Contains("last route was rejected", stderr);
+        (rc, stdout, stderr) = await Run(route, "example");   // an accepted route clears it
+        Assert.True(rc == 0, $"route.cs exited {rc}\nstdout: {stdout}\nstderr: {stderr}");
+        Assert.False(File.Exists(rejected));
+
+        // a gate that fails refuses the export: nothing written
+        var manifest = Path.Combine(pcb, "gerbers", "example", "manifest.json");
+        var stamp = File.GetLastWriteTimeUtc(manifest);
+        var verify = Path.Combine(tools, "verify.cs");
+        File.WriteAllText(verify, "#:sdk Microsoft.NET.Sdk\nConsole.WriteLine(\"TOTAL PROBLEMS: 1\");\nreturn 1;\n");
+        (rc, _, stderr) = await Run(export);
+        Assert.Equal(1, rc);
+        Assert.Contains("verify.cs reports problems", stderr);
+        Assert.Equal(stamp, File.GetLastWriteTimeUtc(manifest));
+        File.Delete(verify);
+
+        // --from a git revision: the copper of the committed board
+        if (Git(_dir, "init", "-q") == 0)
+        {
+            Git(_dir, "add", "pcb/example.kicad_pcb");
+            Git(_dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "board");
+            (rc, stdout, stderr) = await Run(route, "example", "--from", "HEAD");
+            Assert.True(rc == 0, $"route.cs --from HEAD exited {rc}\nstdout: {stdout}\nstderr: {stderr}");
+            Assert.Contains("copper kept from HEAD", stdout);
+        }
+        (rc, _, stderr) = await Run(route, "example", "--from", "pcb/typo.kicad_pcb");
+        Assert.Equal(1, rc);
+        Assert.Contains("no such file", stderr);
 
         // rev A ordered, then its copper changes: refused, nothing replaced
         var design = Path.Combine(tools, "design.cs");
         File.WriteAllText(design, File.ReadAllText(design).Replace("new Revision(\"A\", \"2026-01-01\")",
             "new Revision(\"A\", \"2026-01-01\", Ordered: true)"));
-        (rc, _, _) = await Run(export);
-        Assert.Equal(0, rc);   // same fab files: an ordered revision exports unchanged
         var gerber = Directory.GetFiles(Path.Combine(pcb, "gerbers", "example"), "*F_Cu*").Single();
+        var dated = File.GetLastWriteTimeUtc(gerber);
+        (rc, stdout, _) = await Run(export);
+        Assert.Equal(0, rc);   // same fab files: an ordered revision exports unchanged
+        Assert.Contains("manifest updated", stdout);
+        Assert.Equal(dated, File.GetLastWriteTimeUtc(gerber));
+        Assert.Contains("\"ordered\": true", File.ReadAllText(Path.Combine(pcb, "gerbers", "example", "manifest.json")));
         var before = File.ReadAllText(gerber);
         File.WriteAllText(routed, File.ReadAllText(routed).Replace("(width 0.25)", "(width 0.3)"));
         (rc, stdout, stderr) = await Run(export);
@@ -182,6 +290,8 @@ public class FileBasedAppTests : IDisposable
     {
         if (!DotnetOnPath())
             return;
+        if ((FindUp("templates", "gen_pins.cs") ?? FindUp("", "gen_pins.cs")) is null)
+            return;   // a project with no firmware deletes the entry tools
         var pcb = Path.Combine(_dir, "pcb");
         var tools = Path.Combine(pcb, "tools");
         Directory.CreateDirectory(Path.Combine(pcb, "lib"));
@@ -223,9 +333,11 @@ public class FileBasedAppTests : IDisposable
         Assert.Contains("unchanged", stdout);
 
         // a rule naming a net that does not exist is a problem, and no header is written
+        var good = File.ReadAllText(header);
         File.WriteAllText(genPins, File.ReadAllText(genPins).Replace("Strip = [\"MCU_\"] }", "Strip = [\"MCU_\"], Arrays = [\"DIO\"] }"));
         (rc, stdout, _) = await Run(genPins);
         Assert.Equal(1, rc);
+        Assert.Equal(good, File.ReadAllText(header));
         Assert.Contains("array DIO: no net", stdout);
         Assert.Contains("PIN PROBLEMS: 1", stdout);
 
@@ -243,10 +355,22 @@ public class FileBasedAppTests : IDisposable
         (rc, stdout, _) = await Run(fwtest, cmd);
         Assert.Equal(1, rc);
         Assert.Contains("FIRMWARE TEST PROBLEMS: 2", stdout);
+        Script("core: 0 checks, 0 failures");
+        (rc, stdout, _) = await Run(fwtest, cmd);
+        Assert.Equal(1, rc);
+        Assert.Contains("FIRMWARE TEST PROBLEMS: 1", stdout);
         Script("built, nothing run");
         (rc, stdout, _) = await Run(fwtest, cmd);
         Assert.Equal(1, rc);
         Assert.Contains("no test summary found", stdout);
+        // the command's own arguments reach it, an option-looking one included
+        Script(OperatingSystem.IsWindows() ? "core: %1 checks, 0 failures" : "core: $1 checks, 0 failures");
+        (rc, stdout, stderr) = await Run(fwtest, [.. cmd, "7", "--dir", "nope"]);
+        Assert.True(rc == 0, $"fwtest.cs exited {rc}\nstdout: {stdout}\nstderr: {stderr}");
+        Assert.Contains("firmware tests: 7 in 1 summary", stdout);
+        // an unknown option before the command is refused
+        (rc, _, _) = await Run(fwtest, ["--bogus"]);
+        Assert.Equal(2, rc);
     }
 
     /// The tool next to the templates: templates/ in the plugin, the
@@ -291,6 +415,22 @@ public class FileBasedAppTests : IDisposable
             d = d.Parent;
         }
         return null;
+    }
+
+    /// git in `dir`; -1 when git is not installed.
+    private static int Git(string dir, params string[] args)
+    {
+        var psi = new ProcessStartInfo("git") { WorkingDirectory = dir, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        try
+        {
+            using var p = Process.Start(psi)!;
+            p.StandardOutput.ReadToEnd();
+            p.StandardError.ReadToEnd();
+            p.WaitForExit();
+            return p.ExitCode;
+        }
+        catch (System.ComponentModel.Win32Exception) { return -1; }
     }
 
     private static bool DotnetOnPath()

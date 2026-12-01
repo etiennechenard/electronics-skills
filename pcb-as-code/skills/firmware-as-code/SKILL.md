@@ -1,6 +1,6 @@
 ---
 name: firmware-as-code
-description: Firmware for a pcb-as-code board, tied to its design — PlatformIO (Arduino, STM32Cube, ESP-IDF and the other frameworks it hosts), the MCU pin header generated from design.cs and the MCU's KiCad symbol, the logic core as plain C/C++ under native host tests, and make.cs stages that gate the pins, the tests and the build with a flash/RAM budget. Use to add firmware to a pcb-as-code project or to work on it (pins, tests, build, bring-up). For a new project, start with /project-as-code.
+description: Firmware for a pcb-as-code board, tied to its design — PlatformIO (Arduino, STM32Cube or ESP-IDF; not Zephyr), the MCU pin header generated from design.cs and the MCU's KiCad symbol, the logic core as plain C/C++ under native host tests, and make.cs stages that gate the pins, the tests and the build with a flash/RAM budget. Use to add firmware to a pcb-as-code project or to work on it (pins, tests, build, bring-up). For a new project, start with /project-as-code.
 ---
 
 # firmware-as-code
@@ -21,7 +21,7 @@ It lives in the pcb-as-code plugin and uses its pipeline: the templates are in `
 
 | Stage | Tool | Produces | Gate | Read |
 |---|---|---|---|---|
-| kickoff | (this skill) | `firmware/` scaffold, PinRules, stages | gen_pins + native tests pass | `references/kickoff.md` |
+| kickoff | (this skill) | `firmware/` scaffold, PinRules, stages | gen_pins + native tests pass (native tests alone while the MCU is not placed yet) | `references/kickoff.md` |
 | pins | `gen_pins.cs` | `firmware/include/pins.h` | `PIN PROBLEMS: 0` | `references/pins.md` |
 | fw-test | `fwtest.cs` | the native tests' run | `FIRMWARE TEST PROBLEMS: 0` | `references/pipeline.md` |
 | fw-build | `fwbuild.cs` | `pio run`, sizes | `FIRMWARE BUILD PROBLEMS: 0` | `references/pipeline.md` |
@@ -32,7 +32,7 @@ It lives in the pcb-as-code plugin and uses its pipeline: the templates are in `
 | File | Provides |
 |---|---|
 | `firmware.cs` | `Firmware`: `McuPins` (a symbol's pin number → name, `extends` followed, the library found through `sym-lib-table` or KiCad's stock folder), `PinRules`, `PinMap` (rows, arrays, spares, `Problems`), `Header` (the text, written only on change), `Natural` order |
-| `pio.cs` | `Firmware`: `Pio.Find` (PLATFORMIO_EXE, PATH, `~/.platformio/penv`), `Pio.Run`, `Pio.ParseSize`; `TestOutput.Parse` (PlatformIO, Unity, `n checks, m failures`). No dependencies, so a design change does not make the tests stale |
+| `pio.cs` | `Firmware`: `Pio.Find` (PLATFORMIO_EXE when it exists, PATH, `~/.platformio/penv`), `Pio.Run`, `Pio.ParseSize`, `Pio.Judge` (the build's verdict: exit, size lines, budget), `Pio.Missing`; `TestOutput.Parse` (PlatformIO, Unity, `n checks, m failures`). No dependencies, so a design change does not make the tests stale |
 | `gen_pins.cs` | the entry, with the project's MCU and `PinRules` (project-owned after kickoff) |
 | `fwtest.cs` | `dotnet run pcb/tools/fwtest.cs [-- [--dir firmware] [--env native] [<command>...]]`: `pio test -e native`, or the project's own test command |
 | `fwbuild.cs` | `dotnet run pcb/tools/fwbuild.cs [-- [--env e] [--flash 90] [--ram 80]]`: `pio run` and the budget |
@@ -50,4 +50,4 @@ The stages are a commented block in `stages.cs`. Tests: `FirmwareTests.cs`, and 
 
 ## Prerequisites
 
-A pcb-as-code project (`pcb/tools/design.cs`, the templates copied). PlatformIO Core (`pip install platformio`; `pio` need not be on PATH, `Pio.Find` looks in `~/.platformio/penv`). A host C/C++ compiler for a native test script (gcc/clang or MSVC); `pio test -e native` needs gcc or clang.
+A pcb-as-code project (`pcb/tools/design.cs`, the templates copied). PlatformIO Core, from its installer script (it puts `pio` in `~/.platformio/penv`, where `Pio.Find` looks, PATH or not); `pip install platformio` works when Python's Scripts folder is on PATH, or set `PLATFORMIO_EXE`. A host C/C++ compiler: gcc or clang on PATH, which `pio test -e native` needs and the doctor checks (a project's own test script that builds with MSVC needs neither; the doctor still reports them missing).

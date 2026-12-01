@@ -27,6 +27,9 @@ mech/tools/tests/obj/
 # micro-cap: index files it writes next to a circuit
 sim/*.inx
 
+# a write-if-changed scratch folder an interrupted make.cs left behind
+.~new-*/
+
 # Python caches
 __pycache__/
 *.pyc

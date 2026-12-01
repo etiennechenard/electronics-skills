@@ -1,6 +1,7 @@
 // The project's case pipeline, as data: one Stage per tool run, in run
 // order. make.cs runs the stale ones (pipeline.cs); the board pipeline's
-// make.cs (pcb-as-code) runs this one after itself when the boards change.
+// make.cs (pcb-as-code) runs this one after itself on every run, so a board
+// change reaches the case.
 //
 // Paths are project-root relative, forward slashes; globs allowed. A tool's
 // own file and its #:include closure (part.cs, and a pcb/tools/case.cs it
@@ -29,7 +30,10 @@ public static class Stages
         [
             new("build", "mech/tools/build.cs")
             {
-                // + the boards the model shows, e.g. "pcb/main.kicad_pcb"
+                // + every board and imported STEP the model reads, e.g. "pcb/main.kicad_pcb":
+                // make.cs stamps only what is listed here and build.cs's own
+                // #:include closure, so an unlisted
+                // board edit leaves this stage fresh (check.cs still refuses)
                 Inputs = ["mech/parts/**/*.py", "mech/tools/*.py", "mech/requirements.txt"],
                 Outputs = BuildOutputs,
                 Gate = @"BUILD PROBLEMS: 0\b",

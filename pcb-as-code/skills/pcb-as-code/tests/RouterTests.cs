@@ -62,6 +62,10 @@ public class RouterTests : IDisposable
         """(segment (start 102 105) (end 108 105) (width 0.25) (layer "F.Cu") (net "N1") (uuid "00000000-0000-0000-0000-000000000106"))""", "");
 
     [Fact]
+    public void Minus_countsARepeatedPad() =>
+        Assert.Equal(new[] { "a" }, Router.Minus(["a", "a", "b"], ["a", "b"]));
+
+    [Fact]
     public void PadsDiffer_nullForTheSamePads_namesAMovedPad()
     {
         Assert.Null(Router.PadsDiffer(TestBoards.Load(Placed), TestBoards.Load(Routed)));
@@ -95,6 +99,34 @@ public class RouterTests : IDisposable
     }
 
     [Fact]
+    public void ForDsnAndImport_keepLockedViasAsFixedWiringAndSkipTheirEchoes()
+    {
+        // TestBoards.Pcb plus a locked via on net A
+        var placed = TestBoards.Load();
+        placed.Add(Board.Via((112_000_000, 107_000_000), 600_000, 300_000, "A", "00000000-0000-0000-0000-0000000000f1", locked: true));
+        var board = Router.ForDsn(placed);
+        Assert.True(Board.Locked(Assert.Single(board.Items("via"))));   // the routed via is gone, the locked one stays
+        Assert.Equal(2, board.Items("segment").Count());                   // the two locked tracks
+        Specctra.WireSeg[] wires =
+        [
+            new("A", "F.Cu", 250_000, [(104_000_000, 105_000_000), (110_000_000, 105_000_000)]),   // a locked track, echoed
+            new("B", "F.Cu", 250_000, [(110_000_000, 106_000_000), (110_005_000, 106_000_000), (111_000_000, 106_000_000)]),   // a sliver, then a track
+        ];
+        Specctra.ViaPt[] vias =
+        [
+            new("A", 112_000_000, 107_000_000, 600_000, 300_000),   // the locked via, echoed
+            new("B", 106_900_000, 105_000_000, 600_000, 300_000),
+        ];
+        Assert.Equal((1, 1), Router.Import(board, "t", wires, vias));
+        // echoes rounded by the DSN's six digits (105.1234 mm reads back as 105.123) are still echoes
+        Assert.Equal((0, 0), Router.Import(board, "t",
+            [new("A", "F.Cu", 250_000, [(104_000_400, 105_000_300), (110_000_200, 104_999_600)])],
+            [new("A", 112_000_400, 106_999_700, 600_000, 300_000)]));
+        Assert.Equal(2, board.Items("via").Count());
+        Assert.Equal(3, board.Items("segment").Count());
+    }
+
+    [Fact]
     public void CopyCopper_dropsPlaceholderNetsAndRefusesAnUnknownNet()
     {
         var placeholder = TestBoards.Load(TestBoards.Pcb.Replace(
@@ -104,6 +136,28 @@ public class RouterTests : IDisposable
             "(width 0.25) (layer \"F.Cu\") (net \"B\")", "(width 0.25) (layer \"F.Cu\") (net \"ZZ\")"));
         var e = Assert.Throws<InvalidOperationException>(() => Router.CopyCopper(TestBoards.Load(), foreign));
         Assert.Contains("ZZ", e.Message);
+    }
+
+    /// The variables win over the default install and PATH (the doctor
+    /// checks the same order). No other test reads them.
+    [Fact]
+    public void FreeRouting_javaAndJarFollowTheirVariables()
+    {
+        var saved = (Environment.GetEnvironmentVariable("FREEROUTING_JAVA"), Environment.GetEnvironmentVariable("FREEROUTING_JAR"));
+        try
+        {
+            Environment.SetEnvironmentVariable("FREEROUTING_JAVA", @"X:\jre\bin\java.exe");
+            Environment.SetEnvironmentVariable("FREEROUTING_JAR", @"X:\fr\freerouting.jar");
+            Assert.Equal(@"X:\jre\bin\java.exe", Specctra.FreeRouting.Java());
+            Assert.Equal(@"X:\fr\freerouting.jar", Specctra.FreeRouting.Jar());
+            Environment.SetEnvironmentVariable("FREEROUTING_JAR", null);
+            Assert.Equal(Specctra.FreeRouting.DefaultJar, Specctra.FreeRouting.Jar());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("FREEROUTING_JAVA", saved.Item1);
+            Environment.SetEnvironmentVariable("FREEROUTING_JAR", saved.Item2);
+        }
     }
 
     [Fact]
@@ -131,5 +185,14 @@ public class RouterTests : IDisposable
         Assert.Equal(t, File.GetLastWriteTimeUtc(l.Routed("demo")));
         Assert.True(File.Exists(l.DrcReport("demo")));
         Assert.False(Directory.Exists(Path.Combine(l.Build, "demo.routing")));   // scratch folder gone
+        // a board `accept` turns down never replaces the routed one: it is left beside it
+        var before = File.ReadAllBytes(l.Routed("demo"));
+        var unrouted = Board.Load(l.Routed("demo"));
+        unrouted.RoutedCopper(drop: true);
+        (written, rpt) = Router.Finish(l, "demo", unrouted, r => r.Unconnected == 0);
+        Assert.False(written);
+        Assert.True(rpt.Unconnected > 0, rpt.ToString());
+        Assert.Equal(before, File.ReadAllBytes(l.Routed("demo")));
+        Assert.True(File.Exists(l.Rejected("demo")));
     }
 }

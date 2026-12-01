@@ -2,11 +2,13 @@
 //
 //   dotnet run doctor.cs -- --need pcb,fw,case,sim,visa
 //
-// Always .NET and git; per area: pcb (KiCad 10's kicad-cli, Java 17+,
-// FreeRouting 1.4.5.1), fw (PlatformIO), case (Python 3.12), sim
-// (Micro-Cap 12), visa (a VISA library). One line per tool, with the fix
-// for each one missing or too old, then `DOCTOR PROBLEMS: n`; exits 1 when
-// n > 0, 2 on a usage error. It installs nothing.
+// Always .NET and git (alone, with no --need); per area: pcb (KiCad 10's
+// kicad-cli, Java, FreeRouting), fw (PlatformIO, a host C/C++ compiler for
+// the native tests), case (Python), sim (Micro-Cap 12), visa (a VISA
+// library). One line per tool, with the fix for each one missing or below
+// its hard minimum (a version other than the tested one passes, its line
+// naming the tested one), then `DOCTOR PROBLEMS: n`; exits 1 when n > 0, 2
+// on a usage error. It installs nothing.
 
 #:sdk Microsoft.NET.Sdk
 #:property TargetFramework=net10.0

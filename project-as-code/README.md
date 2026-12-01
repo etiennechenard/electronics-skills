@@ -11,6 +11,11 @@ an empty folder to a green pipeline.
    claude plugin marketplace add https://github.com/etiennechenard/electronics-skills
    claude plugin install project-as-code@electronics-skills
    ```
+   In ZCode:
+   ```
+   zcode plugins marketplace add https://github.com/etiennechenard/electronics-skills
+   zcode plugins install project-as-code@electronics-skills
+   ```
 2. Open the empty folder that will hold the repository in Claude Code (or
    ZCode) and type `/project-as-code`, optionally with a one-line
    description of the project.
@@ -52,4 +57,4 @@ install, and it picks up where it stopped.
 Run the tests: `dotnet test skills/project-as-code/tests`
 
 The doctor alone checks a machine with no project:
-`dotnet run skills/project-as-code/templates/doctor.cs -- --need pcb,fw,case,sim`.
+`dotnet run skills/project-as-code/templates/doctor.cs -- --need pcb,fw,case,sim,visa`.

@@ -7,8 +7,9 @@
 // test/native/build_native.bat; a .bat or .cmd runs through cmd /c). Reads
 // the test summaries (PlatformIO, Unity, or "n checks, m failures" lines)
 // and prints `FIRMWARE TEST PROBLEMS: n`: the failures, plus one for a
-// non-zero exit with no failure counted, plus one when no summary was
-// printed at all (a test run that tested nothing is not a pass).
+// non-zero exit with no failure counted, plus one when the summaries count
+// no test, or none was printed (a test run that tested nothing is not a
+// pass).
 
 #:sdk Microsoft.NET.Sdk
 #:property TargetFramework=net10.0
@@ -20,16 +21,13 @@ using Firmware;
 var tools = (string)AppContext.GetData("EntryPointFileDirectoryPath")!;
 var root = Path.GetFullPath(Path.Combine(tools, "..", ".."));
 var rest = args.ToList();
-string Opt(string name, string def)
-{
-    int i = rest.IndexOf(name);
-    if (i < 0 || i + 1 >= rest.Count) return def;
-    var v = rest[i + 1];
-    rest.RemoveRange(i, 2);
-    return v;
-}
-var fw = Path.GetFullPath(Path.Combine(root, Opt("--dir", "firmware")));
-var env = Opt("--env", "native");
+// options come before the command; everything after it is the command's own
+string dir = "firmware", env = "native";
+int k = 0;
+for (; k + 1 < rest.Count && rest[k] is "--dir" or "--env"; k += 2)
+    if (rest[k] == "--dir") dir = rest[k + 1]; else env = rest[k + 1];
+rest = rest.Skip(k).ToList();
+var fw = Path.GetFullPath(Path.Combine(root, dir));
 if (!Directory.Exists(fw))
 {
     Console.Error.WriteLine($"no firmware folder {fw}");
@@ -38,6 +36,11 @@ if (!Directory.Exists(fw))
 
 string exe;
 List<string> argv;
+if (rest.Count > 0 && rest[0].StartsWith("--"))
+{
+    Console.Error.WriteLine($"unknown argument {rest[0]}");
+    return 2;
+}
 if (rest.Count > 0)
 {
     var cmd = Path.IsPathRooted(rest[0]) || !File.Exists(Path.Combine(fw, rest[0])) ? rest[0] : Path.Combine(fw, rest[0]);
@@ -50,7 +53,7 @@ else
 {
     if (Pio.Find() is not { } pio)
     {
-        Console.Error.WriteLine("pio not found: install PlatformIO Core (pip install platformio), or set PLATFORMIO_EXE");
+        Console.Error.WriteLine(Pio.Missing);
         return 2;
     }
     (exe, argv) = (pio, ["test", "-e", env]);
@@ -60,8 +63,8 @@ var (code, output) = Pio.Run(exe, argv, fw);
 var r = TestOutput.Parse(output);
 int problems = r.Failures
     + (code != 0 && r.Failures == 0 ? 1 : 0)
-    + (r.Summaries == 0 ? 1 : 0);
+    + (r.Tests == 0 ? 1 : 0);
 Console.WriteLine($"firmware tests: {r.Tests} in {r.Summaries} summar{(r.Summaries == 1 ? "y" : "ies")}, {r.Failures} failed, exit {code}"
-    + (r.Summaries == 0 ? " (no test summary found)" : ""));
+    + (r.Summaries == 0 ? " (no test summary found)" : r.Tests == 0 ? " (the summaries count no test)" : ""));
 Console.WriteLine($"FIRMWARE TEST PROBLEMS: {problems}");
 return problems == 0 ? 0 : 1;

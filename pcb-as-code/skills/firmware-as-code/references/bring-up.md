@@ -9,7 +9,7 @@ expected reading:
    every rail at its connector with a current-limited supply, against
    design.md's power tree; no rail on a GPIO.
 2. **Programming.** The probe or bootloader decided at kickoff
-   (`pio run -t upload`, `upload_protocol` in platformio.ini). A
+   (`pio run -e <env> -t upload`, `upload_protocol` in platformio.ini). A
    bootloader's UART must not land on pins the design uses for something
    else; if it does, flash over SWD/JTAG and say so in platformio.ini.
 3. **Pins in their safe state at reset.** Before the firmware runs, every
@@ -31,4 +31,4 @@ expected reading:
 - `docs/pinmap.md`: the why of each pin (5 V tolerance, series resistors,
   pull-ups, boot straps). The map itself is `firmware/include/pins.h`.
 - README's regeneration list stays exact: it names make.cs and the
-  firmware's commands (`pio run`, `pio run -t upload`, the native tests).
+  firmware's commands (`pio run -e <env>`, `pio run -e <env> -t upload`, the native tests).

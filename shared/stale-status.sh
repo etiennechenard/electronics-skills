@@ -17,7 +17,8 @@ make="$root/$1"
 [ -n "$2" ] && [ -f "$root/$2" ] && exit 0
 command -v dotnet >/dev/null 2>&1 || exit 0
 
-if command -v timeout >/dev/null 2>&1; then
+# GNU timeout only (Windows' own timeout.exe takes other arguments)
+if timeout --version >/dev/null 2>&1; then
   out=$(cd "$root" && timeout 100 dotnet run "$make" -- --status 2>/dev/null)
 else
   out=$(cd "$root" && dotnet run "$make" -- --status 2>/dev/null)
@@ -26,11 +27,15 @@ out=$(printf '%s\n' "$out" | tr -d '\r')
 
 printf '%s\n' "$out" | grep -q '^MAKE RUNNING' && exit 0
 n=$(printf '%s\n' "$out" | sed -n 's/^STALE STAGES: \([0-9][0-9]*\).*/\1/p' | tail -n 1)
-[ -z "$n" ] && exit 0
 [ "$n" = "0" ] && exit 0
 
-list=$(printf '%s\n' "$out" | sed -n 's/^STALE: //p' | head -n 8 | paste -sd ';' - | sed 's/;/; /g')
-msg="$n stale stage(s): $list. Regenerate with: dotnet run $1"
+if [ -z "$n" ]; then
+  # no count: stages.cs or a tool does not compile, or the run timed out
+  msg="$1 --status printed no stale count (it does not compile, or it ran past 100 s). Check with: dotnet run $1 -- --status"
+else
+  list=$(printf '%s\n' "$out" | sed -n 's/^STALE: //p' | head -n 8 | paste -sd ';' - | sed 's/;/; /g')
+  msg="$n stale stage(s): $list. Regenerate with: dotnet run $1"
+fi
 esc=$(printf '%s' "$msg" | sed 's/\\/\\\\/g; s/"/\\"/g')
 printf '{"systemMessage": "%s"}\n' "$esc"
 exit 0

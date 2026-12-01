@@ -30,8 +30,8 @@ there when the project wants them.
 Export proceeds only when all of these hold:
 - **DRC is clean,** or starved-thermal-only. export.cs runs `Kicad.Cli.Drc`
   on every board itself, into its own `pcb/build/<board>-export-drc.json`,
-  rather than trusting a report file. DRC only reads the board, and its
-  zone fills were saved by route.cs. A missing or old report is therefore
+  rather than trusting a report file. DRC only reads the board: it checks
+  the zone fills route.cs saved. A missing or old report is therefore
   never a reason to re-route. Keep the report's name separate from
   route.cs's `<board>-drc.json`: that file is a route stage's output, and a
   rewrite from export reads to make.cs as a hand edit, re-running every
@@ -39,6 +39,10 @@ Export proceeds only when all of these hold:
 - **verify passes.**
 - **`fabcheck.cs` reports `FAB PROBLEMS: 0`.** That needs `fab.json`
   checked within 90 days, so re-fetch the fab's page before ordering.
+- **The routed board is current.** `pcb/<board>.kicad_pcb` exists, has the
+  pads of the generator's placed board, and its last route was not
+  rejected (no `pcb/build/<board>.rejected.kicad_pcb`); otherwise export
+  says to route it.
 
 export.cs runs verify.cs and fabcheck.cs as child processes and refuses on
 a non-zero exit (an entry file cannot be `#:include`d). Run them with the
@@ -49,7 +53,9 @@ their own; export re-running them is a cheap double check.)
 
 **Revisions guard ordered boards.** Every export writes
 `pcb/gerbers/<board>/manifest.json`, holding the board's `Revision`
-(letter, date, ordered) and a sha256 of each fab file. Gerber and drill
+(letter, date, ordered) and a sha256 of each fab file (the Gerbers, the
+drill files, the BOM and the placement; the upload `.zip`, made from them,
+and the drill-map PDFs are left out). Gerber and drill
 files are hashed with their date lines dropped
 (`%TF.CreationDate`, `; #@! TF.CreationDate`, `G04 Created by … date`,
 `; DRILL file … date`), so the hash follows the content, not the clock.
@@ -58,31 +64,47 @@ first. It then compares that folder's manifest with two others: the one
 committed at HEAD (`git show HEAD:pcb/gerbers/<board>/manifest.json`), and
 the one already in place, which covers an export that is not committed yet.
 - Same revision letter, `Ordered` true (now or in either manifest), and
-  different fab hashes: **refuse** (`rev F was ordered: bump the board's
-  Revision in design.cs`). Nothing is written.
-- Same letter, not ordered, and different hashes: **warn** (`rev F changed
-  since its last export: bump it if boards of it were ordered`).
+  different fab hashes: **refuse** (`<board> rev F was ordered and its fab
+  output changed (<files>): give the board a new Revision in design.cs`). Nothing is written: every board's fab folder
+  is exported and judged before any is moved into place.
+- Same letter, not ordered, and different hashes: **warn** (`<board> rev F
+  changed since its last export (<files>): bump the Revision if boards of
+  rev F were ordered`).
+- Same letter and the same hashes, a manifest `Ordered` and design.cs's
+  `Ordered` false: **refuse** (`Ordered` is a latch: set it back, or give
+  the board a new Revision).
 - A new letter, or no manifest: proceed.
 
-When the new manifest equals the one in place, the folder is left alone, so
+When the new manifest equals the one in place and every file it lists,
+the zip included, is there as recorded, the folder is left alone, so
 an export of unchanged boards leaves no diff (the gerbers' dates included).
-Otherwise the scratch folder replaces it whole. Renders and schematic PDFs
+A fab file deleted or edited by hand, or a replaced zip, is written again
+from the board, an ordered revision's too: its manifest is unchanged, so
+what is restored is what was ordered.
+When only the record changed (the same fab files, `Ordered` now set), only
+`manifest.json` is rewritten. Otherwise the scratch folder replaces it
+whole. Renders and schematic PDFs
 are kept the same way: they are replaced only when their content changes,
 with date lines ignored (`FabManifest.ContentHash`).
 
-Set `Ordered = true` in design.cs in the commit that records the order. A
-test of the guard leaves an ordered manifest in place: delete it (or
-`git checkout` the folder) after the test.
+Set `Ordered: true` on the board's `Revision` in design.cs
+(`new("B", "2026-10-27", Ordered: true)`) in the commit that records the order.
+Trying the guard by hand (setting `Ordered` on a revision that was never
+ordered, then exporting) leaves that ordered manifest in place: afterwards
+set `Ordered` back in design.cs and restore the fab folder with
+`git checkout pcb/gerbers/<board>`.
 
 Then:
 
-- gerbers: `pcb export gerbers --layers F.Cu,B.Cu,F.Mask,B.Mask,F.SilkS,B.SilkS,F.Paste,B.Paste,Edge.Cuts --subtract-soldermask --no-netlist`
+- gerbers (every copper layer the board has: `In1.Cu`… too on a 4-layer
+  board): `pcb export gerbers --layers F.Cu,B.Cu,F.Mask,B.Mask,F.SilkS,B.SilkS,F.Paste,B.Paste,Edge.Cuts --subtract-soldermask --no-netlist`
 - drill: `pcb export drill --format excellon --excellon-separate-th --generate-map --map-format pdf`
 - placement: `pcb export pos --format csv --units mm --side both --smd-only --use-drill-file-origin`
 - BOM: group by (value, footprint, MPN, DNP), refs in natural order, plus
   extra rows for parts with no symbol (`ExtraBom`); write the zip.
-- renders: `Cli.ExportSvg` per side (B side mirrored), rasterized to PNG,
-  and/or `Cli.Render` for 3D PNGs. `top` looks at the F face and `bottom` at
+- renders: `Cli.ExportSvg` per side (B side mirrored; the template stops
+  at SVG, rasterize when a doc needs a PNG), and/or `Cli.Render` for 3D
+  PNGs. `top` looks at the F face and `bottom` at
   the B face; `front`/`back`/`left`/`right` look along the board's plane,
   edge-on. A panel standing in a case is still `top` (exterior) and
   `bottom` (interior). Schematics: `sch export pdf`.

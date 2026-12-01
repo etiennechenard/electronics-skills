@@ -30,7 +30,9 @@ a script like any other:
   connector's mating plug, a finger, a cable bend radius, a part's swing.
 
 Imported files go into part.cs's `Inputs`, so a changed board makes the
-build stale.
+build stale; under make.cs, list them in the build stage's `Inputs` in
+`mech/tools/stages.cs` too, or `--status` misses the change
+(`pcb-bridge.md`).
 
 ## Choosing the gaps
 

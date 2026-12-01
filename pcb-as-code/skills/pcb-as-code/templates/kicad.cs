@@ -47,8 +47,9 @@ public static class Cli
         return (p.ExitCode, stdoutTask.GetAwaiter().GetResult(), stderrTask.GetAwaiter().GetResult());
     }
 
-    // The gates the pipeline needs. pcb drc refills zones in memory before
-    // checking; the board file on disk is left alone.
+    // The gates the pipeline needs. pcb drc checks the zone fills as saved
+    // (no --refill-zones here): route.cs saves the board refilled. The board
+    // file on disk is left alone.
 
     /// `kicad-cli pcb drc --severity-all --format json -o <rpt> <board>` —
     /// writes the JSON report and returns it parsed.
@@ -74,8 +75,9 @@ public static class Cli
     /// when the result differs from the file on disk: a regeneration that
     /// changes nothing leaves the file, its timestamp and git alone. Returns
     /// true when the file was rewritten. The upgrade runs on a copy under the
-    /// same name in a scratch folder, next to a copy of the board's
-    /// .kicad_pro, so KiCad sees the same project and its side files
+    /// same name in a scratch folder, next to a copy of the .kicad_pro
+    /// beside it when there is one (pcb/<board>.kicad_pro; a placed board
+    /// in build/ has none), so KiCad sees that project and its side files
     /// (.kicad_prl) stay out of the way. (pipeline.cs's Files.WriteIfChanged
     /// does the same for any file; this copy keeps kicad.cs free of includes.)
     public static bool SaveIfChanged(string kind, string path, string text)
@@ -164,7 +166,8 @@ public sealed class DrcReport
     {
         if (Unconnected > 0)
             return false;
-        return Violations.All(v => allowStarvedThermal && v.Type == "starved_thermal");
+        // a starved thermal the board's rules raised to an error is not tolerated
+        return Violations.All(v => allowStarvedThermal && v.Type == "starved_thermal" && v.Severity != "error");
     }
 
     public override string ToString() =>

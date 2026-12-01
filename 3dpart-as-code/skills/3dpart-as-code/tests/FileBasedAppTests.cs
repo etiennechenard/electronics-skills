@@ -390,7 +390,14 @@ public class FileBasedAppTests : IDisposable
     private static string? Pac()
     {
         var py = Environment.GetEnvironmentVariable("PAC_PYTHON");
-        return !string.IsNullOrEmpty(py) && File.Exists(py) ? py : null;
+        if (string.IsNullOrEmpty(py))
+            return null;
+        // set but unusable is a mistake, not a skip: the live tests would pass without running
+        if (!Path.IsPathRooted(py))
+            throw new InvalidOperationException($"PAC_PYTHON={py} is not an absolute path (the tests run from their output folder): give the full path, or unset it to skip the live tests");
+        if (!File.Exists(py))
+            throw new InvalidOperationException($"PAC_PYTHON={py} does not exist (no venv yet?): create it, or unset PAC_PYTHON to skip the live tests");
+        return py;
     }
 
     private static Task<(int Rc, string Stdout, string Stderr)> Tool(string mech, string name) =>

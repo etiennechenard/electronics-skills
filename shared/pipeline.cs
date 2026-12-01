@@ -54,8 +54,10 @@ public sealed record Plan(string Root, string StampDir, IReadOnlyList<Stage> Sta
 
 /// What a stage last ran on: sha256 of every input and output, and the gate
 /// line it passed with.
+/// `Recipe` is the stage's arguments, gate pattern, output globs and folder as they were (null in a
+/// stamp written before it was recorded: taken as unchanged).
 public sealed record Stamp(IReadOnlyDictionary<string, string> Inputs, IReadOnlyDictionary<string, string> Outputs,
-    string? Gate, DateTime At)
+    string? Gate, DateTime At, string? Recipe = null)
 {
     public static Stamp? Load(string path)
     {
@@ -69,9 +71,10 @@ public sealed record Stamp(IReadOnlyDictionary<string, string> Inputs, IReadOnly
                 e.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString() ?? "", StringComparer.OrdinalIgnoreCase);
             return new(Map(r.GetProperty("inputs")), Map(r.GetProperty("outputs")),
                 r.TryGetProperty("gate", out var g) ? g.GetString() : null,
-                r.GetProperty("at").GetDateTime());
+                r.GetProperty("at").GetDateTime(),
+                r.TryGetProperty("recipe", out var rc) ? rc.GetString() : null);
         }
-        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException or ArgumentException)
         {
             return null; // a damaged stamp is no stamp: the stage re-runs
         }
@@ -87,6 +90,8 @@ public sealed record Stamp(IReadOnlyDictionary<string, string> Inputs, IReadOnly
             w.WriteString("at", At);
             if (Gate is not null)
                 w.WriteString("gate", Gate);
+            if (Recipe is not null)
+                w.WriteString("recipe", Recipe);
             foreach (var (name, map) in new[] { ("inputs", Inputs), ("outputs", Outputs) })
             {
                 w.WriteStartObject(name);
@@ -309,12 +314,16 @@ public sealed class Runner
     public List<string> OutputFiles(Stage s) =>
         [.. s.Outputs.SelectMany(g => Glob.Expand(_plan.Root, g)).Distinct(StringComparer.OrdinalIgnoreCase)];
 
+    static string Recipe(Stage s) => string.Join(" ", s.Args) + " | " + s.Gate + " | " + string.Join(",", s.Outputs) + " | " + s.Cwd;
+
     /// Why the stage must run, or null when its stamp still holds.
     public string? Reason(Stage s)
     {
         var stamp = Stamp.Load(StampPath(s));
         if (stamp is null)
             return "never run";
+        if (stamp.Recipe is { } recipe && recipe != Recipe(s))
+            return "arguments, gate, outputs or folder changed";
         var now = Hashes.Map(_plan.Root, InputFiles(s));
         foreach (var (f, h) in now)
         {
@@ -334,8 +343,6 @@ public sealed class Runner
             if (cur != h)
                 return $"output {f} edited";
         }
-        if (s.Outputs.Length > 0 && OutputFiles(s).Count == 0)
-            return "no outputs";
         return null;
     }
 
@@ -388,6 +395,7 @@ public sealed class Runner
         }
         catch (ArgumentException) { return null; }
         catch (InvalidOperationException) { return null; }
+        catch (System.ComponentModel.Win32Exception) { return null; }   // another user's process: not this user's make
     }
 
     /// Run the stale stages (or `only`), re-judging each one when its turn
@@ -439,7 +447,10 @@ public sealed class Runner
                 _out.WriteLine($"  log: {Rel(LogPath(s))}");
                 return 1;
             }
-            new Stamp(inputs, Hashes.Map(_plan.Root, OutputFiles(s)), gate, DateTime.UtcNow).Save(StampPath(s));
+            var outputs = OutputFiles(s);
+            if (s.Outputs.Length > 0 && outputs.Count == 0)
+                _out.WriteLine($"warning: {s.Name} wrote none of its Outputs ({string.Join(", ", s.Outputs)}): check the globs");
+            new Stamp(inputs, Hashes.Map(_plan.Root, outputs), gate, DateTime.UtcNow, Recipe(s)).Save(StampPath(s));
             ran++;
             _out.WriteLine($"ok: {s.Name} ({sw.Elapsed.TotalSeconds:0}s){(gate is null ? "" : $" — {gate}")}");
         }
@@ -485,12 +496,16 @@ public sealed class Runner
         return (p.ExitCode, sb.ToString());
     }
 
+    /// What make and --status print while another make holds the lock.
+    public string RunningLine(int pid) =>
+        $"MAKE RUNNING (pid {pid}): wait for it to finish (no make running? that pid is another program's now: delete {Rel(LockPath)})";
+
     /// Hold the run lock for the duration of `body`.
     public int Locked(Func<int> body)
     {
         if (Running() is { } pid)
         {
-            _out.WriteLine($"MAKE RUNNING (pid {pid}): wait for it to finish");
+            _out.WriteLine(RunningLine(pid));
             return 3;
         }
         Directory.CreateDirectory(Abs(_plan.StampDir));
@@ -534,7 +549,8 @@ public static class Make
                     return 2;
             }
         }
-        var unknown = only.Concat(force).Where(n => n != "all" && !plan.Stages.Any(s => s.Name.Equals(n, StringComparison.OrdinalIgnoreCase))).ToList();
+        bool Known(string n) => plan.Stages.Any(s => s.Name.Equals(n, StringComparison.OrdinalIgnoreCase));
+        var unknown = only.Where(n => !Known(n)).Concat(force.Where(n => n != "all" && !Known(n))).ToList();
         if (unknown.Count > 0)
         {
             o.WriteLine($"unknown stage(s): {string.Join(", ", unknown)}; stages: {string.Join(", ", plan.Stages.Select(s => s.Name))}");
@@ -558,7 +574,7 @@ public static class Make
         {
             if (r.Running() is { } pid)
             {
-                o.WriteLine($"MAKE RUNNING (pid {pid})");
+                o.WriteLine(r.RunningLine(pid));
                 return 0;
             }
             var n = 0;
@@ -592,16 +608,32 @@ public static class Make
             var (rc, text) = Runner.RunProcess("dotnet", ["run", path, "--", .. args], plan.Root, countStale ? null : o);
             if (countStale)
             {
+                var counted = false;
                 foreach (var line in text.Split('\n').Select(l => l.TrimEnd()))
                 {
                     var m = Regex.Match(line, @"^NESTED STALE: (\d+)");
                     if (m.Success)
+                    {
                         total += int.Parse(m.Groups[1].Value);
-                    else if (line.StartsWith("STALE:") || line.StartsWith("MAKE RUNNING"))
+                        counted = true;
+                    }
+                    else if (line.StartsWith("STALE:"))
                         o.WriteLine(line);
+                    else if (line.TrimStart().StartsWith("MAKE RUNNING") || Regex.IsMatch(line, @"^\s+\S+: MAKE RUNNING"))
+                    {
+                        // its make is running: no count to read, not a failure; indented,
+                        // so the Stop hook's ^MAKE RUNNING (this make's own lock) stays unmatched
+                        o.WriteLine($"  {Glob.Norm(d)}: {line.Trim()}");
+                        counted = true;
+                    }
                 }
-                if (rc != 0)
-                    o.WriteLine($"  ({Glob.Norm(d)} --status exited {rc})");
+                // a downstream whose status cannot be read (it does not
+                // compile, it crashed) is not fresh: count it as one stale
+                if (rc != 0 || !counted)
+                {
+                    o.WriteLine($"STALE: {Glob.Norm(d)} (its --status exited {rc}{(counted ? "" : " with no count")})");
+                    total++;
+                }
             }
             else if (rc != 0)
                 return rc;

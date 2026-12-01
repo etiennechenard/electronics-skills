@@ -36,8 +36,8 @@ namespace Fab;
 
 /// One limit: millimetres (null when the fab publishes none) and the
 /// capability page's text it was read from. Bad says why an entry's "mm" is
-/// neither a number nor null: Problems reports it, it is never read as
-/// unpublished.
+/// neither a number nor null: Problems reports it and fails the check, though
+/// the indexer reads it as null like an unpublished limit.
 public sealed record FabRule(double? Mm, string Quote, string? Bad = null);
 
 public sealed record FabRules(
@@ -342,16 +342,17 @@ public sealed record FabManifest(string Board, string Rev, string Date, bool Ord
                 r.GetProperty("date").GetString() ?? "", r.GetProperty("ordered").GetBoolean(),
                 r.GetProperty("files").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString() ?? "", StringComparer.Ordinal));
         }
-        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or ArgumentException)
         {
-            return null;
+            return null;   // ArgumentException: a key written twice
         }
     }
 
     /// Judge this export against the committed one: (refuse, message).
     /// Same letter and different fab files: refused when that revision was
-    /// ordered (now or at HEAD), else a warning. A new letter, no committed
-    /// manifest, or the same files: fine (message null).
+    /// ordered (now or at HEAD), else a warning. The same files: fine,
+    /// unless that manifest says ordered and design.cs no longer does
+    /// (Ordered is a latch). A new letter or no manifest: fine (message null).
     public (bool Refuse, string? Message) Against(FabManifest? committed)
     {
         if (committed is null || committed.Rev != Rev)
@@ -359,8 +360,10 @@ public sealed record FabManifest(string Board, string Rev, string Date, bool Ord
         var changed = Files.Keys.Union(committed.Files.Keys)
             .Where(k => !Files.TryGetValue(k, out var a) || !committed.Files.TryGetValue(k, out var b) || a != b)
             .Order(StringComparer.Ordinal).ToList();
-        if (changed.Count == 0)
-            return (false, null);
+        if (changed.Count == 0)   // the same files; Ordered is a latch all the same
+            return committed.Ordered && !Ordered
+                ? (true, $"{Board} rev {Rev} was ordered (its manifest says so), but design.cs has Ordered: false: set it back, or give the board a new Revision")
+                : (false, null);
         var what = string.Join(", ", changed.Take(4)) + (changed.Count > 4 ? $" (+{changed.Count - 4})" : "");
         return Ordered || committed.Ordered
             ? (true, $"{Board} rev {Rev} was ordered and its fab output changed ({what}): give the board a new Revision in design.cs")

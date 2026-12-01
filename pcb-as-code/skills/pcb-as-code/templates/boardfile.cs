@@ -185,7 +185,8 @@ public sealed class Board
         return (Nm.Of(n[1]), Nm.Of(n[2]));
     }
 
-    /// Every copper pad as `REF.N|net|x|y|angle|w|h|drill|layers` (nm), sorted.
+    /// Every copper pad as `REF.N|net|x|y|angle|w|h|drill|layers` (lengths
+    /// in nm, the angle in degrees), sorted.
     /// Two boards with the same signature have the same pads in the same
     /// places on the same nets, so routed copper can move from one to the
     /// other unchanged (route.cs's keep-the-copper test; the DRC after the

@@ -11,8 +11,8 @@ printer and the slicer (Cura or any other) stay outside it.
 ## What the workflow is
 
 **New project? Run `/project-as-code` first; it sets this plugin up.** It
-checks the tools, installs the plugins the project needs, asks one set of
-questions into `docs/brief.md`, and runs this plugin's kickoff from it
+asks one set of questions into `docs/brief.md`, checks the tools, proposes
+the plugins the project needs (installing on a yes), and runs this plugin's kickoff from it
 (after the boards', when there are boards).
 
 **Adding parts to an existing repository:** open it as the working
@@ -74,7 +74,8 @@ Then:
     ├── 3dpart-as-code/
     │   ├── SKILL.md         the map: rules, pipeline, toolchain, templates, gotchas
     │   ├── references/      kickoff, step1 … step6, reproduce mode, pcb bridge,
-    │   │                    project structure, dotnet conventions
+    │   │                    project structure, dotnet conventions, make
+    │   │                    (the pipeline), brief (the shared brief format)
     │   ├── templates/       copied into a project's mech/tools/ (and parts/):
     │   │     partmodel.cs   the model types: Param, Fit, Body, ExpectedDim,
     │   │                    FitCheck, SweepCheck, Envelope, Measurement,
@@ -107,8 +108,9 @@ Then:
 ## Prerequisites
 
 - **.NET SDK 10.0.300+** (file-based apps with `#:include`).
-- **Python 3.12** (`py -3.12` on Windows): build123d's OpenCascade wheels
-  lag new Python releases. `build.cs` creates `mech/.venv` and installs the
+- **Python 3.12**, the tested version (`py -3.12` on Windows; set
+  `PAC_PYTHON_VERSION` to make the venv from another, 3.10 or newer):
+  build123d's OpenCascade wheels lag new Python releases. `build.cs` creates `mech/.venv` and installs the
   pinned `requirements.txt` on first run (a few hundred MB).
 - **KiCad 10** (`kicad-cli`) only for parts that mate with boards: `build.cs`
   exports the boards `part.cs` shows (with their parts' 3D models) on every
@@ -117,6 +119,7 @@ Then:
   for the STLs.
 
 Tests: `dotnet test 3dpart-as-code/skills/3dpart-as-code/tests`. The pipeline
-tests run live when `PAC_PYTHON` names an existing interpreter — point it
-at a venv made from `templates/requirements.txt` — and return early when it
-is unset or names no file; an interpreter without build123d fails them.
+tests run live when `PAC_PYTHON` is the absolute path of an interpreter —
+point it at a venv made from `templates/requirements.txt` — and return early
+when it is unset; set to a relative path or to no file, they fail, and an
+interpreter without build123d fails them too.

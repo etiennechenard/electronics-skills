@@ -5,8 +5,8 @@
 //   McuPins   pin number -> pin name, read from the MCU's symbol (project
 //             library or KiCad's stock one, `extends` followed)
 //   PinRules  how net names become C names: prefixes stripped, renames,
-//             arrays (DIO1..DIO8 -> PIN_DIO_LIST), module-only extras, the
-//             GPIO pattern and its C value
+//             arrays (DIO1..DIO8 -> PIN_DIO_LIST), module-only extras,
+//             reserved GPIOs, the GPIO pattern and its C value
 //   PinMap    one row per MCU GPIO: net, GPIO, C name, or spare; Problems
 //   Header    firmware/include/pins.h, the one place the firmware reads pins
 //
@@ -24,7 +24,7 @@ using Sx;
 namespace Firmware;
 
 /// The pins of one symbol: number -> name (the name KiCad shows; for an MCU
-/// the GPIO, such as PB12, sometimes with functions after a slash).
+/// the GPIO, such as PB12, sometimes with functions after a slash or a hyphen).
 public static class McuPins
 {
     /// Read `symbol`'s pins from a .kicad_sym file. A symbol that `extends`
@@ -102,7 +102,7 @@ public sealed record PinRules
 {
     /// Prefixes dropped from a net name, the first that matches (T_EOI -> EOI).
     public IReadOnlyList<string> Strip { get; init; } = [];
-    /// Net (or stripped name) -> C name, applied after Strip.
+    /// Net -> C name (tried first), or stripped name -> C name (after Strip).
     public IReadOnlyDictionary<string, string> Rename { get; init; } = new Dictionary<string, string>();
     /// Array bases: C names BASE1..BASEn (or BASE0..) also become
     /// PIN_BASE_LIST (in index order) and PIN_BASE_COUNT.
@@ -110,40 +110,85 @@ public sealed record PinRules
     /// Pins the module wires itself, with no net in design.cs (a Blue Pill's
     /// PC13 LED): C name -> GPIO. Never listed as spare.
     public IReadOnlyDictionary<string, string> Extra { get; init; } = new Dictionary<string, string>();
-    /// Which pin names are GPIOs; each "/"-separated part of a name is tried.
+    /// GPIOs the firmware must leave alone though they have no net (the
+    /// debug port, a boot strap): never spare.
+    public IReadOnlyList<string> Reserve { get; init; } = [];
+    /// Which pin names are GPIOs; each part of a name is tried (split on
+    /// "/", space, parentheses, commas and a hyphen before a letter:
+    /// "PA9/USART1_TX", "PA0 (WKUP)", "PB9-IO").
     /// The default fits STM32/AVR-style names (PA0, PB12).
     public string Gpio { get; init; } = @"^P[A-Z]\d{1,2}$";
-    /// The C value of a GPIO name: the name itself for Arduino-STM32 (PB12);
-    /// for ESP32 (IO12 or GPIO12) use `g => Regex.Match(g, @"\d+").Value`.
+    /// The C value of a GPIO name: the name itself for Arduino-STM32 (PB12).
+    /// For ESP32 (IO12 or GPIO12) set both: Gpio = `^(GPIO|IO)\d+$` (the
+    /// default may match another part of the name, "GPIO11/PC6") and this,
+    /// `g => Regex.Match(g, @"\d+").Value`.
     public Func<string, string> Value { get; init; } = g => g;
     /// C name prefix.
     public string Prefix { get; init; } = "PIN_";
 }
 
 /// One MCU GPIO: its socket or package pin, the GPIO name, the net (null for
-/// a spare or an extra) and the C name (null for a spare).
-public sealed record PinRow(string Pin, string Gpio, string? Net, string? Name);
+/// a spare, an extra or a reserve) and the C name (null for a spare or a
+/// reserve).
+public sealed record PinRow(string Pin, string Gpio, string? Net, string? Name, bool Reserved = false);
 
 public sealed record PinMap(string Board, string Ref, IReadOnlyList<PinRow> Rows, IReadOnlyList<string> Problems,
     IReadOnlyDictionary<string, IReadOnlyList<PinRow>> Arrays, PinRules Rules)
 {
     public IEnumerable<PinRow> Named => Rows.Where(r => r.Name is not null);
-    public IEnumerable<PinRow> Spare => Rows.Where(r => r.Name is null);
+    public IEnumerable<PinRow> Spare => Rows.Where(r => r.Name is null && !r.Reserved);
+    public IEnumerable<PinRow> Reserved => Rows.Where(r => r.Reserved);
 
-    /// Build the map of `mcuRef` on `board`, its pin names from `pins`.
+    /// Build the map of `mcu` on `board`, its pin names from `pins`.
     public static PinMap Of(string board, Comp mcu, IReadOnlyDictionary<string, string> pins, PinRules rules)
     {
         var problems = new List<string>();
         var gpio = new Regex(rules.Gpio);
-        string? Gpio(string name) => name.Split('/').FirstOrDefault(p => gpio.IsMatch(p.Trim()))?.Trim();
+        // a pin with several functions (PA0/WKUP, "PA0 (WKUP)", PB9-IO) is a GPIO when one
+        // part matches; a hyphen separates only before a letter (GPIO0-27_VDD is a range)
+        static string[] Parts(string name) => [.. Regex.Split(name, @"[/ (),]|-(?=[A-Za-z])").Where(p => p.Length > 0)];
+        string? Gpio(string name) => Parts(name).FirstOrDefault(p => gpio.IsMatch(p));
         var rows = new List<PinRow>();
         foreach (var (pin, name) in pins.OrderBy(p => p.Key, Natural.Comparer))
         {
-            if (Gpio(name) is not { } g)
-                continue;   // supply, reset, NC
             mcu.Nets.TryGetValue(pin, out var net);
+            if (Gpio(name) is not { } g)
+            {
+                // supply, reset, NC; but an STM32H7's PC2_C carrying a net is a GPIO
+                // the pattern missed, and its PC2 would be listed spare
+                if (net is not null && Parts(name).Any(p => Regex.IsMatch(p, @"^P[A-Z]\d{1,2}_C$")))
+                    problems.Add($"{mcu.Ref} pin {pin} {name} carries net {net}, but PinRules.Gpio rejects it (an analog-switch pad: add (_C)? to Gpio)");
+                continue;
+            }
             rows.Add(new PinRow(pin, g, net, net is null ? null : CName(net, rules)));
         }
+        // a GPIO on two pads (an STM32G0's PA10 on B8 and D6) is one GPIO:
+        // one row, the pad with the net, so its other pad is never spare
+        var merged = new List<PinRow>();
+        foreach (var same in rows.GroupBy(r => r.Gpio))
+        {
+            var nets = same.Select(r => r.Net).OfType<string>().Distinct().ToList();
+            if (nets.Count > 1)
+                problems.Add($"{same.Key} carries nets {string.Join(", ", nets)} on pins {string.Join(", ", same.Select(r => r.Pin))}");
+            merged.Add(same.FirstOrDefault(r => r.Net is not null) ?? same.First());
+        }
+        rows = merged;
+        // an STM32H7's PC2_C reaches PC2 through an analog switch: with a net
+        // on one, the other is in use too, so never spare (reserved instead)
+        foreach (var c in rows.Where(r => r.Net is not null && r.Gpio.EndsWith("_C")).ToList())
+        {
+            int i = rows.FindIndex(r => r.Gpio == c.Gpio[..^2] && r.Net is null);
+            if (i >= 0)
+                rows[i] = rows[i] with { Reserved = true };
+        }
+        foreach (var c in rows.Where(r => r.Net is not null && !r.Gpio.EndsWith("_C")).ToList())
+        {
+            int i = rows.FindIndex(r => r.Gpio == c.Gpio + "_C" && r.Net is null);
+            if (i >= 0)
+                rows[i] = rows[i] with { Reserved = true };
+        }
+        if (rows.Count == 0 && pins.Count > 0)
+            problems.Add($"no pin of {mcu.Ref}'s symbol matches the GPIO pattern {rules.Gpio} (set PinRules.Gpio for this MCU)");
         foreach (var (pin, net) in mcu.Nets)
             if (!pins.ContainsKey(pin))
                 problems.Add($"{mcu.Ref} pin {pin} ({net}): no such pin on the symbol");
@@ -154,15 +199,31 @@ public sealed record PinMap(string Board, string Ref, IReadOnlyList<PinRow> Rows
                 problems.Add($"extra {name} = {g}: no such GPIO on {mcu.Ref}");
             else if (rows[i].Net is { } n)
                 problems.Add($"extra {name} = {g}: {g} carries net {n} in design.cs");
+            else if (rows[i].Name is { } taken)
+                problems.Add($"extra {name} = {g}: {g} is already extra {taken}");
+            else if (rows[i].Reserved)
+                problems.Add($"extra {name} = {g}: {g} is in use through its _C pad");
             else
                 rows[i] = rows[i] with { Name = name };
+        }
+        foreach (var g in rules.Reserve)
+        {
+            int i = rows.FindIndex(r => r.Gpio == g);
+            if (i < 0)
+                problems.Add($"reserve {g}: no such GPIO on {mcu.Ref}");
+            else if (rows[i].Net is { } n)
+                problems.Add($"reserve {g}: {g} carries net {n} in design.cs");
+            else if (rows[i].Name is { } x)
+                problems.Add($"reserve {g}: {g} is extra {x}");
+            else
+                rows[i] = rows[i] with { Reserved = true };
         }
         foreach (var dup in rows.Where(r => r.Net is not null).GroupBy(r => r.Net).Where(g => g.Count() > 1))
             problems.Add($"net {dup.Key} on {dup.Count()} GPIOs: {string.Join(", ", dup.Select(r => r.Gpio))}");
         foreach (var dup in rows.Where(r => r.Name is not null).GroupBy(r => r.Name).Where(g => g.Count() > 1 && g.Select(r => r.Net).Distinct().Count() > 1))
-            problems.Add($"C name {rules.Prefix}{dup.Key} from nets {string.Join(", ", dup.Select(r => r.Net))}");
-        foreach (var bad in rows.Where(r => r.Name is { } n && !Regex.IsMatch(n, "^[A-Z_][A-Z0-9_]*$")))
-            problems.Add($"net {bad.Net}: C name {bad.Name} is not an identifier");
+            problems.Add($"C name {rules.Prefix}{dup.Key} from {string.Join(", ", dup.Select(r => r.Net is { } n ? "net " + n : "extra " + r.Gpio))}");
+        foreach (var bad in rows.Where(r => r.Name is { } n && !Regex.IsMatch(n, "^[A-Za-z_][A-Za-z0-9_]*$")))
+            problems.Add($"{(bad.Net is { } n ? "net " + n : "extra " + bad.Gpio)}: C name {bad.Name} is not an identifier");
         foreach (var key in rules.Rename.Keys)
             if (!mcu.Nets.Values.Any(n => n == key || Strip(n, rules) == key))
                 problems.Add($"rename {key}: no such net on {mcu.Ref}");
@@ -231,9 +292,13 @@ public static class Header
             sb.Append($"\n#define {r.Prefix}{a}_COUNT {rows.Count}\n");
             sb.Append($"#define {r.Prefix}{a}_LIST {string.Join(", ", rows.Select(x => r.Value(x.Gpio)))}\n");
         }
+        string Listed(IEnumerable<PinRow> rows) =>
+            string.Join(", ", rows.OrderBy(x => x.Gpio, Natural.Comparer).Select(x => $"{x.Gpio} ({x.Pin})"));
+        sb.Append('\n');
+        if (map.Reserved.Any())
+            sb.Append(Wrap($"Reserved, never spare ({map.Ref} pin): {Listed(map.Reserved)}"));
         var spare = map.Spare.Select(x => x.Gpio).Order(Natural.Comparer).ToList();
-        sb.Append('\n').Append(Wrap($"GPIOs with no net ({map.Ref} pin): " + (spare.Count == 0 ? "none"
-            : string.Join(", ", spare.Select(g => $"{g} ({map.Rows.First(x => x.Gpio == g).Pin})")))));
+        sb.Append(Wrap($"GPIOs with no net ({map.Ref} pin): " + (spare.Count == 0 ? "none" : Listed(map.Spare))));
         sb.Append($"#define PINS_SPARE_COUNT {spare.Count}\n");
         sb.Append($"#define PINS_SPARE {string.Join(", ", spare.Select(r.Value))}\n");
         return sb.ToString();

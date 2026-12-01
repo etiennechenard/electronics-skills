@@ -49,6 +49,9 @@ public class KicadTests : IDisposable
         var r = DrcReport.Load(p);
         Assert.True(r.Clean(allowStarvedThermal: true));
         Assert.False(r.Clean());                               // warnings count
+        var raised = DrcReport.Load(TempFile("drc-starved-error.json",
+            """{"violations": [{"severity": "error", "type": "starved_thermal"}], "unconnected_items": []}"""));
+        Assert.False(raised.Clean(allowStarvedThermal: true));  // raised to an error by the board's rules
     }
 
     [Fact]
@@ -123,7 +126,7 @@ public class KicadTests : IDisposable
             (layer "Edge.Cuts") (uuid 00000000-0000-0000-0000-000000000001)))
         """;
 
-    private const string MinimalSchematic = """
+    internal const string MinimalSchematic = """
         (kicad_sch
           (version 20250114)
           (generator "eeschema")

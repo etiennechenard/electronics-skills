@@ -8,7 +8,8 @@
 ├── README.md            what it is + the exact regeneration command list
 ├── docs/                design.md, pinmap.md, wiring.md, bom.md (whole unit,
 │                        incl. off-board parts), assembly.md (build order +
-│                        bring-up checks), fab.md, routing-comparison.md
+│                        bring-up checks), fab.md, routing-comparison.md,
+│                        firmware.md (with firmware-as-code)
 ├── sim/                 SPICE netlists + outputs for behavior-critical
 │                        sections (referenced from design.md)
 ├── firmware/            PlatformIO project (PlatformIO is the external
@@ -60,15 +61,16 @@ the design lives in code and the KiCad files are generated build outputs.
 - A new or changed part touches the docs too: bom.md, assembly.md (build
   and bring-up steps), wiring.md for off-board leads, design.md for power
   and ratings.
-- Revisions live in design.cs (`Revision` per board). Set `Ordered = true`
-  when boards are ordered; export then refuses to change that revision's
+- Revisions live in design.cs (`Revision` per board). Set `Ordered: true`
+  (`new("B", "2026-10-27", Ordered: true)`) when boards are ordered; export then refuses to change that revision's
   fab output.
 - Fabricator: its limits are `pcb/fab.json` (fetched from its capability
   page), held by `fabcheck.cs`; the choice and its reasons in docs/fab.md.
-- Firmware: PlatformIO (`firmware/`), the firmware-as-code workflow. Pins come
+- Firmware (with firmware-as-code only; leave this bullet out otherwise): PlatformIO (`firmware/`), the firmware-as-code workflow. Pins come
   from `pcb/tools/gen_pins.cs` into `firmware/include/pins.h` (generated,
-  committed): never type a pin in C. The native tests and `pio run` are
-  make.cs stages.
+  committed; written once the MCU is placed): never type a pin in C. The
+  native tests and `pio run` are make.cs stages (`pins` and `fw-build`
+  uncommented once the MCU is placed).
 - **Reviews (docs, schematics, boards) run as the pcb-as-code `hw-review` sweep:** waves of read-only reviewer agents, triaged by the session; confirmed fixes land in `design.cs`, a generator or the docs, and the boards are regenerated (never hand-edited) with the gates re-run before the next wave. Run it before a fab order and after any large change.
 ```
 

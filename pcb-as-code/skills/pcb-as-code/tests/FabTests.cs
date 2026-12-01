@@ -234,6 +234,10 @@ public class FabTests : IDisposable
         // a new letter is a new board: nothing to compare
         Assert.Equal((false, null), FabManifest.Of(changedDir, "b", "G", "2026-11-30", ordered: false).Against(committed));
         Assert.Equal((false, null), committed.Against(null));
+        // Ordered is a latch: clearing it in design.cs does not lift the guard
+        (refuse, msg) = FabManifest.Of(Export("d", "2026-10-01"), "b", "F", "2026-10-01", ordered: false).Against(committed);
+        Assert.True(refuse);
+        Assert.Contains("Ordered: false", msg);
     }
 
     [Fact]
@@ -274,6 +278,7 @@ public class FabTests : IDisposable
         Assert.True(back.Ordered);
         Assert.Equal(m.Files, back.Files);
         Assert.Null(FabManifest.Parse("{ nope"));
+        Assert.Null(FabManifest.Parse("""{"board":"b","rev":"A","date":"d","ordered":false,"files":{"x":"1","x":"2"}}"""));
         Assert.Null(FabManifest.Parse(null));
     }
 }

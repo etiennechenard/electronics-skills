@@ -10,8 +10,9 @@ file-based apps (`dotnet run tool.cs`)**.
 **New project? Run `/project-as-code` first; it sets this plugin up.**
 Install the project-as-code plugin, open the destination folder (the empty
 directory that will hold the repository) in ZCode or Claude Code, and type
-`/project-as-code`. It checks the tools, installs the plugins the project
-needs, asks one set of questions into `docs/brief.md`, and runs this
+`/project-as-code`. It asks one set of questions into `docs/brief.md`,
+checks the tools, proposes the plugins the project needs (installing on a
+yes), and runs this
 plugin's kickoffs (pcb-as-code, firmware-as-code) from it. `/pcb-as-code`
 on its own adds the workflow to an existing repository.
 
@@ -34,6 +35,10 @@ New projects
 scaffold a thin root `AGENTS.md` so any coding agent orients itself
 unasked — the workflow itself stays documented once, in the skill.
 
+Prerequisites: the .NET 10 SDK (10.0.300 or later), KiCad 10, Java 17+
+with a FreeRouting jar, and PlatformIO for firmware. SKILL.md's toolchain
+table has the tested versions and paths: recommendations, not pins.
+
 ## What's in the plugin
 
 ```
@@ -45,7 +50,7 @@ unasked — the workflow itself stays documented once, in the skill.
 │   ├── hw-reviewer-glm.md      the sweep's read-only reviewer twins
 │   └── hw-reviewer-claude.md   (identical bodies: rules, check lists,
 │                               grades, report format): each harness's
-│                               cheap fast model at high effort, no write
+│                               cheap fast model at a high effort, no write
 │                               tools, no shell, datasheet-capable
 └── skills/
     ├── pcb-as-code/
@@ -54,7 +59,8 @@ unasked — the workflow itself stays documented once, in the skill.
     │   ├── references/      stage detail read on demand, one file per
     │   │                    step or step pair (kickoff, step1 … step8), project
     │   │                    structure + AGENTS.md, fabrication, dotnet
-    │   │                    conventions
+    │   │                    conventions, make.md (the make.cs
+    │   │                    pipeline), brief.md (docs/brief.md's format)
     │   ├── templates/       tested C# copied into new projects' pcb/tools/:
     │   │     sexpr.cs       KiCad s-expression reader/writer (sch/pcb/mod/SES)
     │   │     design.cs      single-source-of-truth model (Comp/Board/Revision/ExpectedPins)
@@ -86,8 +92,9 @@ unasked — the workflow itself stays documented once, in the skill.
     │   └── tests/           xUnit suite compiling the templates directly:
     │                        synthetic boards, live kicad-cli integration tests
     │                        (they early-return, reporting as passed, when KiCad is
-    │                        absent) and dotnet-run tests of smoke.cs and
-    │                        fabcheck.cs in either layout
+    │                        absent) and dotnet-run tests of smoke.cs,
+    │                        fabcheck.cs (in either layout), make.cs,
+    │                        route.cs + export.cs, gen_pins.cs, fwtest.cs
     ├── firmware-as-code/    the firmware tied to the design (its own skill;
     │   ├── SKILL.md         templates in pcb-as-code's templates/):
     │   └── references/      kickoff, pins (the header's rules), pipeline

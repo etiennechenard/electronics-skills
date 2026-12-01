@@ -18,7 +18,7 @@ unanswered item says `TBD`. Keep each item one line where it can be.
 - Name: <repo and folder name>
 - Function: <what the unit does, in two lines>
 - Specs: <channels, accuracy, speed, ranges>
-- Skills: pcb-as-code, firmware-as-code, 3dpart-as-code, micro-cap   (the ones this project uses)
+- Skills: pcb-as-code, firmware-as-code, 3dpart-as-code, micro-cap, parts-search, visa   (the ones this project uses)
 
 ## Boards
 - <board>: <what it carries; size or the case it fits; layers>   (one line per PCB)
@@ -28,11 +28,13 @@ unanswered item says `TBD`. Keep each item one line where it can be.
 - Control: <USB-TMC, serial, GPIB, Ethernet, buttons>
 - Command set: <SCPI subset, custom, none>
 - Other: <buses, connectors to the outside>
+- Bench: <lab instruments the project drives over VISA (a test plan), or none>
 
 ## Power
 - Input: <source, voltage, connector>
 - Rails: <rail: budget>
 - On power loss: <the safe state>
+- Heat: <watts dissipated inside the case, and by what>
 
 ## Off-board parts
 - <part>: <what it is, how it connects (harness, ribbon, panel)>
@@ -62,11 +64,12 @@ unanswered item says `TBD`. Keep each item one line where it can be.
 - <tool: version or path, when not the default>
 ```
 
-Which kickoff reads which section:
+Which skill reads which section:
 
-| Kickoff | Sections |
+| Reader | Sections |
 |---|---|
-| pcb-as-code | Project, Boards, Interfaces, Power, Off-board parts, Fab, Enclosure (panels), Firmware (the MCU), Simulation |
+| pcb-as-code | Project, Boards (the MCU included), Interfaces, Power, Off-board parts, Fab, Enclosure (panels), Firmware (what the board must give the MCU: programming header, budget), Simulation |
 | firmware-as-code | Boards (MCU), Interfaces, Firmware |
-| 3dpart-as-code | Project (function), Enclosure, Power (heat), Off-board parts (what mounts in it) |
-| micro-cap stages | Simulation |
+| 3dpart-as-code | Project (function), Enclosure, Power (Heat), Off-board parts (what mounts in it) |
+| micro-cap (no kickoff) | Simulation (read by pcb-as-code's kickoff, which lists the sections in docs/design.md; with no boards, `/project-as-code`'s report names it as the next step) |
+| project-as-code (doctor, plugins) | Project (Skills), Interfaces (Bench), Tools |
