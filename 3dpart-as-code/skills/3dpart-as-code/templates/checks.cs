@@ -85,8 +85,10 @@ public static class Gates
     }
 
     /// The printed STLs: mesh soundness, the envelope, and the mesh volume
-    /// against the solid's (a tessellation that lost material). `lines`
-    /// collects one summary line per body, overhang included.
+    /// against the solid's (a tessellation that lost material), then the
+    /// body's own limits: its thinnest wall and largest overhang, measured
+    /// on the assembly mesh so positions are in assembly coordinates.
+    /// `lines` collects each body's summary, limits set or not.
     public static List<string> Meshes(Model m, Layout l, IReadOnlyDictionary<string, double> probes, List<string> lines,
         double overhangDeg = 45)
     {
@@ -109,23 +111,120 @@ public static class Gates
                 && Math.Abs(r.Volume - vol) > 0.01 * vol + 0.5)
                 bad.Add($"{b.Name}: mesh volume {F(r.Volume)} mm3 vs solid {F(vol)} mm3; the tessellation lost material");
             lines.Add($"{b.Name}: {r.Triangles} triangles, {r.Shells} shell, {F(s.X)} x {F(s.Y)} x {F(s.Z)} mm up {b.Up}, " +
-                      $"{F(r.Volume / 1000)} cm3, overhang beyond {overhangDeg:0} deg: {F(r.OverhangArea)} mm2");
+                      $"{F(r.Volume / 1000)} cm3, overhang beyond {overhangDeg:0} deg: {F(r.OverhangArea)} mm2" +
+                      (m.Estimate is { } pe ? $", about {MeshCheck.Grams(r, pe.ShellMm, pe.Infill, pe.DensityGcm3).ToString("0.#", CultureInfo.InvariantCulture)} g (estimate)" : ""));
+            bad.AddRange(Limits(m, b, l, lines, overhangDeg));
         }
         return bad;
     }
 
-    /// The fit report (pac.py fit) against the declared clearances and sweeps.
-    public static List<string> Fit(Model m, Layout l)
+    static string At(V3 p) => string.Create(CultureInfo.InvariantCulture, $"({p.X:0.#}, {p.Y:0.#}, {p.Z:0.#})");
+
+    static List<string> Limits(Model m, Body b, Layout l, List<string> lines, double overhangDeg)
     {
         var bad = new List<string>();
-        if (m.Clearances.Count == 0 && m.Sweeps.Count == 0)
+        var path = l.AsmStl(b.Name);
+        if (!File.Exists(path))
+        {
+            lines.Add($"{b.Name}: walls and overhangs not measured (no {Path.GetFileName(path)} in build/asm)");
+            if ((b.MinWall ?? b.MaxOverhang) is not null)
+                bad.Add($"{b.Name}: wall and overhang limits not checked, no assembly STL (run build.cs)");
+            return bad;
+        }
+        var mesh = Stl.Load(path);
+        static V3 V((double X, double Y, double Z) p) => new(p.X, p.Y, p.Z);
+
+        // a curved face's facets cut inside the true surface by up to the
+        // tessellation tolerance, and a wall has two faces: one drawn at the
+        // limit must pass
+        var floor = (b.MinWall ?? 0) - 2 * m.Tolerance - 1e-3;
+        var w = WallCheck.Measure(mesh, floor, [.. m.ThinSpots.Where(t => t.Body == b.Name).Select(t => new Box3(V(t.Lo), V(t.Hi)))]);
+        var wallLimit = b.MinWall is { } mw ? $"limit {F(mw)}" : "no limit";
+        lines.Add(w.Thinnest is { } thin
+            ? $"{b.Name}: thinnest wall {thin.ToString("0.##", CultureInfo.InvariantCulture)} mm at {At(w.At)}, {wallLimit}"
+            : w.Samples == 0 ? $"{b.Name}: walls all in declared thin spots, {wallLimit}"
+            : $"{b.Name}: no wall found (nothing faces anything), {wallLimit}");
+        if (b.MinWall is { } min)
+        {
+            if (w.Lost > 0)
+                bad.Add($"{b.Name}: wall check incomplete, {w.Lost} of {w.Samples} rays never left the solid (is the mesh closed?)");
+            if (w.Thinnest is { } t && t < floor)
+                bad.Add($"{b.Name}: wall {F(Math.Round(t, 3))} mm at {At(w.At)}, needs >= {F(min)} (about {w.ThinArea.ToString("0.#", CultureInfo.InvariantCulture)} mm2 of surface is on walls this thin)");
+        }
+
+        var (ux, uy, uz) = Board.Axis(b.Up);
+        var o = MeshCheck.LargestOverhang(mesh, new(ux, uy, uz), overhangDeg);
+        var overLimit = b.MaxOverhang is { } mo ? $"limit {F(mo)}" : "no limit";
+        lines.Add(o is { } big
+            ? $"{b.Name}: largest overhang {F(Math.Round(big.Area, 1))} mm2 at {At(big.At)}, {overLimit}"
+            : $"{b.Name}: no overhang, {overLimit}");
+        if (b.MaxOverhang is { } max && o is { } over && over.Area > max + 1e-3)
+            bad.Add($"{b.Name}: overhang {F(Math.Round(over.Area, 1))} mm2 at {At(over.At)}, limit {F(max)}");
+        return bad;
+    }
+
+    // What a fit's real gap must be, mm per side, by its use (references/fits.md).
+    const double SlideNeeds = 0.05, SnugRattles = 0.15, FusesUnder = 0.40;
+
+    /// Every clearance that names its fit, judged on the model's tight,
+    /// usual and loose printer: the drawn gap less the printer's error on
+    /// each printed side. These are expected gaps, from the fit as drawn; Fit
+    /// checks the solids themselves. `lines` collects one line per pair, its
+    /// warnings under it; only the returned problems count.
+    public static List<string> PrintedFits(Model m, List<string>? lines = null)
+    {
+        var bad = new List<string>();
+        foreach (var c in m.Clearances.Where(c => c.Fit is not null))
+        {
+            var f = m.F(c.Fit!);
+            var sides = new[] { c.A, c.B }.Count(n => m.B(n).Printed);
+            // rounded, so slip on a tight printer is 0.00 and not a hair under
+            double Real(double error) => Math.Round(f.Gap - error * sides, 6) + 0.0;
+            double tight = Real(m.Printer.Tight), usual = Real(m.Printer.Usual), loose = Real(m.Printer.Loose);
+            var fails = new List<string>();
+            var warns = new List<string>();
+            switch (f.Use)
+            {
+                case FitUse.Slide:
+                    if (usual < SlideNeeds) fails.Add($"must slide, and a usual printer leaves {G(usual)} mm (needs {G(SlideNeeds)})");
+                    else if (tight < 0) warns.Add("may bind on a tight printer");
+                    break;
+                case FitUse.Snug:
+                    if (usual < 0) fails.Add($"does not go in on a usual printer ({G(usual)} mm)");
+                    else if (tight < 0) warns.Add("may need force, or not go in, on a tight printer");
+                    if (usual > SnugRattles) warns.Add($"loose for a snug fit on a usual printer (over {G(SnugRattles)} mm)");
+                    break;
+                case FitUse.Together:
+                    if (f.Gap < FusesUnder - 1e-9) fails.Add($"printed together, a drawn gap under {G(FusesUnder)} mm may fuse");
+                    break;
+            }
+            var verdict = fails.Count > 0 ? "PROBLEM" : warns.Count > 0 ? "WARNING" : f.Use == FitUse.Other ? "not judged" : "OK";
+            lines?.Add($"fit {f.Name}, {c.A} in {c.B}: drawn {G(f.Gap)}, " + (f.Use == FitUse.Together ? "printed together"
+                : $"{(sides == 2 ? "both" : "one")} printed: tight {G(tight)}, usual {G(usual)}, loose {G(loose)}") + $": {verdict}");
+            lines?.AddRange(warns.Select(w => $"  warning: {w}"));
+            bad.AddRange(fails.Select(p => $"fit {f.Name}, {c.A} in {c.B}: {p}"));
+        }
+        return bad;
+
+        static string G(double v) => v.ToString("0.00", CultureInfo.InvariantCulture);
+    }
+
+    /// The named fits, then the fit report (pac.py fit) against the declared
+    /// clearances, sweeps and joints.
+    public static List<string> Fit(Model m, Layout l)
+    {
+        var bad = PrintedFits(m);
+        if (!m.HasFitChecks)
             return bad;
         if (!File.Exists(l.FitReport))
-            return [$"{Path.GetFileName(l.FitReport)} missing (run fit.cs)"];
+            return [.. bad, $"{Path.GetFileName(l.FitReport)} missing (run fit.cs)"];
         using var doc = JsonDocument.Parse(File.ReadAllText(l.FitReport));
-        var cl = doc.RootElement.GetProperty("clearances").EnumerateArray().ToList();
-        var sw = doc.RootElement.GetProperty("sweeps").EnumerateArray().ToList();
-        void Judge(string what, JsonElement r, double min)
+        List<JsonElement> Results(string kind) =>
+            doc.RootElement.TryGetProperty(kind, out var a) ? [.. a.EnumerateArray()] : [];
+        var cl = Results("clearances");
+        var sw = Results("sweeps");
+        var jo = Results("joints");
+        bool Judge(string what, JsonElement r, double min)
         {
             var ov = r.GetProperty("overlap").GetDouble();
             var gap = r.GetProperty("gap").GetDouble();
@@ -133,6 +232,21 @@ public static class Gates
                 bad.Add($"{what}: overlap {F(ov)} mm3");
             else if (gap < min - 1e-6)
                 bad.Add($"{what}: gap {F(gap)} mm, needs >= {F(min)}");
+            else
+                return true;
+            return false;
+        }
+        // a path or a travel: the worst position found, then whether the
+        // positions between the samples are covered too
+        void JudgeMotion(string what, string at, JsonElement r, double min, bool allowSampled)
+        {
+            if (!Judge($"{what} ({at})", r, min))
+                return;
+            var result = r.TryGetProperty("result", out var v) ? v.GetString() : null;
+            if (result == "sampled" && !allowSampled)
+                bad.Add($"{what}: only sampled, not proven clear all the way (too close a guide for the step limit); widen the gap, lower MinGap, or set AllowSampled");
+            else if (result is not ("proven" or "sampled"))
+                bad.Add($"{what}: no verdict in the fit report (re-run fit.cs)");
         }
         foreach (var c in m.Clearances)
         {
@@ -149,8 +263,20 @@ public static class Gates
                 if (r.ValueKind == JsonValueKind.Undefined)
                     bad.Add($"sweep {s.Moving} vs {a}: not in the fit report (re-run fit.cs)");
                 else
-                    Judge($"sweep {s.Moving} vs {a} (worst at {F(r.GetProperty("at").GetDouble())} of the path)", r, s.MinGap);
+                    JudgeMotion($"sweep {s.Moving} vs {a}", $"at {F(r.GetProperty("at").GetDouble())} of the path", r, s.MinGap, s.AllowSampled);
             }
+        foreach (var j in m.Joints)
+            foreach (var mv in j.Moving)
+                foreach (var a in j.Against)
+                {
+                    var r = jo.FirstOrDefault(e => e.GetProperty("joint").GetString() == j.Name
+                        && e.GetProperty("moving").GetString() == mv && e.GetProperty("against").GetString() == a);
+                    var what = $"joint {j.Name}, {mv} vs {a}";
+                    if (r.ValueKind == JsonValueKind.Undefined)
+                        bad.Add($"{what}: not in the fit report (re-run fit.cs)");
+                    else
+                        JudgeMotion(what, $"at {F(r.GetProperty("at").GetDouble())} {(j.Kind == JointKind.Turn ? "deg" : "mm")}", r, j.MinGap, j.AllowSampled);
+                }
         return bad;
     }
 

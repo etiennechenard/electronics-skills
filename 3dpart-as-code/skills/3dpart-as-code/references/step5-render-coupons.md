@@ -62,12 +62,14 @@ problem and nothing is written. `sheet.cs` refuses to regenerate over edits
 not yet pulled, and `export.cs` refuses them too. Coupon results are typed
 into the Fits sheet (the tuned gaps) and recorded in `docs/mech.md`.
 
-## Coupons
+## Coupons (optional)
 
-A coupon is a small printed slice of a critical feature: the slot a board
-slides in, a press-fit bore, a snap hook, a screw boss with its insert. It
-takes minutes and a few grams instead of hours, and it is what tunes the
-fits.
+The default fits are chosen to work without a test print (`fits.md`).
+Print a coupon when a fit really matters: a long print that depends on it,
+a fit tighter than the defaults, a new material or printer, a snap that
+must hold. A coupon is a small printed slice of a critical feature: the
+slot a board slides in, a snap hook, a screw boss with its insert. It
+takes minutes and a few grams instead of hours.
 
 - Declare it in part.cs: `new Body("slot-coupon", "parts/case.py", "+Z",
   BodyKind.Coupon, "20 mm of the left wall around the board slot")`.
@@ -77,7 +79,8 @@ fits.
   bed.
 - Coupons go through the mesh gate and export like parts.
 
-**The coupon loop:** print the coupons first; test them against the real
-mating part (the board, the screw, the pin); adjust the named fit in
-part.cs (never one feature) — or in the Gap cell of the Fits sheet, then
-`sheet.cs -- pull`; rebuild; record the result in `docs/mech.md` under Fits. Only then print the full part.
+**The coupon loop:** print the coupon; test it against the real mating part
+(the board, the screw, the pin); adjust the named fit in part.cs (never one
+feature), or in the Gap cell of the Fits sheet, then `sheet.cs -- pull`;
+rebuild; record the result in `docs/mech.md` under Fits. If every fit is
+off the same way, it is the printer: set `Printer` instead.

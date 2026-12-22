@@ -95,6 +95,52 @@ public class ModelTests : IDisposable
     }
 
     [Fact]
+    public void Validate_checksFitsLimitsAndJoints()
+    {
+        var m = new Model
+        {
+            Name = "t",
+            Envelope = new(100, 100, 100),
+            Printer = new(0.05, 0.10, -0.05),
+            Estimate = new(1, 1.5, 1.2),
+            Bodies = [new("a", "s.py", MinWall: 0), new("b", "s.py", MaxOverhang: -1),
+                      new("r", "s.py", Kind: BodyKind.Reference, MinWall: 1), new("r2", "s.py", Kind: BodyKind.Reference)],
+            Clearances = [new("a", "b", 0.1, Fit: "nope"), new("r", "r2", 0.1, Fit: "slip"), new("a", "r", 0.1, Fit: "together"),
+                          new("b", "r", 0.3, Fit: "slip"), new("r2", "r", 5)],
+            ThinSpots = [new("ghost", (0, 0, 0), (1, 1, 1), "x"), new("a", (0, 0, 0), (1, 0, 1), " ")],
+            Joints =
+            [
+                new("j", JointKind.Slide, ["a", "zz"], (0, 0, 0), (0, 0, 0), 5, 5, ["a"], -1),
+                new("j", JointKind.Turn, [], (0, 0, 1), (0, 0, 0), 10, 20, [], 0.1),
+            ],
+        };
+        var bad = m.Validate();
+        foreach (var expected in new[]
+        {
+            "loose <= usual <= tight", "print estimate", "'a': the wall limit must be positive", "'b': the overhang limit must be positive",
+            "'r': wall and overhang limits are for printed bodies", "a/b: no fit 'nope'", "r/r2: fit 'slip' between two bodies that are not printed",
+            "a/r: fit 'together' is for parts printed together", "b/r: asks for more gap than its fit 'slip' draws",
+            "thin spot on ghost: no body", "thin spot on a: no reason", "thin spot on a: the box is empty",
+            "joint 'j' defined 2 times", "joint 'j': no body 'zz'", "'a' both moves and stays", "zero axis", "Min must be below Max",
+            "nothing moves", "nothing to move against", "must include 0", "joint 'j': negative gap",
+        })
+            Assert.Contains(bad, p => p.Contains(expected));
+        Assert.Equal(21, bad.Count);   // and nothing else: r2/r names no fit
+    }
+
+    [Fact]
+    public void DefaultFits_passTheirOwnRules()
+    {
+        // each default, between two printed parts, holds on a usual printer
+        foreach (var f in Fits.Defaults)
+            Assert.Empty(Checks.Gates.PrintedFits(new Model
+            {
+                Name = "t", Envelope = new(1, 1, 1), Bodies = [new("a", "s.py"), new("b", "s.py")],
+                Clearances = [new("a", "b", 0, Fit: f.Name)],
+            }));
+    }
+
+    [Fact]
     public void NoPrintedPart_isInvalid()
     {
         var m = new Model { Name = "r", Envelope = new(1, 1, 1), Bodies = [new("ref", "s.py", Kind: BodyKind.Reference)] };
@@ -111,6 +157,7 @@ public class ModelTests : IDisposable
         Assert.Equal("reference", (string)j["bodies"]![1]!["kind"]!);
         Assert.Equal(10, (double)j["sweeps"]![0]!["from"]![2]!);
         Assert.Equal(3, j["envelope"]!.AsArray().Count);
+        Assert.Empty(j["joints"]!.AsArray());
         Assert.Equal(j.ToJsonString(), JsonNode.Parse(Model().ToJsonText())!.ToJsonString());
     }
 

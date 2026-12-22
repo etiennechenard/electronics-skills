@@ -28,10 +28,12 @@ boards/) and the views' cut bodies (asm/views/<view>/<body>.stl).
 
 The fit stage runs this file directly:
   python pac.py fit --params build/params.json --out build
-reads every <body>.step the clearances and sweeps name and writes fit.json.
+reads every <body>.step the clearances, sweeps and joints name and writes
+fit.json.
 """
 
 import argparse
+import heapq
 import json
 import math
 import pathlib
@@ -260,6 +262,101 @@ def _gap(a, b):
     return (0.0 if ov > 1e-6 else a.distance_to(b)), ov
 
 
+# Refining a path stops after this many extra positions per pair of bodies, or
+# when the samples are this close together (mm).
+_MORE_POSITIONS = 400
+_CLOSEST = 0.01
+_SAME = 1e-6
+
+
+def _inside(a, b):
+    """Whether a solid of a lies inside a solid of b, for shapes whose
+    surfaces do not touch: any one point of it tells."""
+    return any(sb.is_inside(sa.vertices()[0].center()) if sa.vertices() else False
+               for sa in a.solids() for sb in b.solids())
+
+
+def _clearance(a, b):
+    """(gap, overlap) like _gap, with the slow overlap volume only where it
+    can matter: surfaces that touch, or one body inside the other."""
+    g = a.distance_to(b)
+    if g > _SAME and not _inside(a, b) and not _inside(b, a):
+        return g, 0.0
+    ov = _overlap(a, b)
+    if ov > 1e-6 or g <= _SAME:
+        return 0.0, ov
+    return g, 0.0
+
+
+def _travel(measure, start, reach, min_gap):
+    """Judge a motion. measure(u) is the (gap, overlap) at position u; start
+    the positions to look at first, in order; reach(u, v) at least how far any
+    point of the moving body travels between u and v, mm.
+
+    A gap cannot change by more than that travel, so between two samples u
+    and v it stays above (gap(u) + gap(v) - reach(u, v)) / 2. Where that is
+    under min_gap, the stretch most in doubt is split again.
+      proven   every stretch is covered
+      sampled  nothing too close was found, but some stretch stays in doubt
+               (contact, or so close a guide that the limit was reached)
+      clash    a position too close: the first one met
+    """
+    seen = {}
+
+    def look(u):
+        g, ov = measure(u)
+        seen[u] = (g, ov)
+        return ov > 1e-3 or g < min_gap - _SAME
+
+    def report(result, u):
+        return {"gap": seen[u][0], "overlap": seen[u][1], "at": u, "result": result, "positions": len(seen)}
+
+    for u in start:
+        if look(u):
+            return report("clash", u)
+
+    doubts = []
+
+    def weigh(u, v):
+        d = reach(u, v)
+        low = (seen[u][0] + seen[v][0] - d) / 2
+        if low < min_gap - _SAME:
+            heapq.heappush(doubts, (low, u, v, d))
+
+    order = sorted(seen)
+    for u, v in zip(order, order[1:]):
+        weigh(u, v)
+    while doubts and len(seen) < len(order) + _MORE_POSITIONS and doubts[0][3] > _CLOSEST:
+        _, u, v, _ = heapq.heappop(doubts)
+        mid = (u + v) / 2
+        if look(mid):
+            return report("clash", mid)
+        weigh(u, mid)
+        weigh(mid, v)
+    return report("sampled" if doubts else "proven", min(seen, key=lambda u: seen[u][0]))
+
+
+def _joint_motion(j, moving):
+    """(place, reach) of a joint: place(u) is where the moving body stands at
+    u (mm or degrees), reach(u, v) the farthest any of its points travels."""
+    n = math.sqrt(sum(c * c for c in j["axis"]))
+    d = [c / n for c in j["axis"]]
+    if j["kind"] == "slide":
+        return (lambda u: Pos(*[c * u for c in d]) * moving), (lambda u, v: abs(v - u))
+    at = j["at"]
+    axis = Axis(tuple(at), tuple(d))
+    bb = moving.bounding_box()
+    far = 0.0
+    for x in (bb.min.X, bb.max.X):
+        for y in (bb.min.Y, bb.max.Y):
+            for z in (bb.min.Z, bb.max.Z):
+                p = (x - at[0], y - at[1], z - at[2])
+                along = sum(a * b for a, b in zip(p, d))
+                far = max(far, math.sqrt(max(0.0, sum(c * c for c in p) - along * along)))
+    far += 1e-3  # the box is computed: keep `far` an upper bound
+    return (lambda u: moving.rotate(axis, u)), (lambda u, v: far * math.radians(abs(v - u)))
+
+
 def fit(params_path, out):
     data = json.loads(pathlib.Path(params_path).read_text(encoding="utf-8"))
     out = pathlib.Path(out)
@@ -273,7 +370,7 @@ def fit(params_path, out):
             cache[n] = _import_step(str(f))
         return cache[n]
 
-    res = {"clearances": [], "sweeps": []}
+    res = {"clearances": [], "sweeps": [], "joints": []}
     for c in data["clearances"]:
         g, ov = _gap(shape(c["a"]), shape(c["b"]))
         res["clearances"].append({"a": c["a"], "b": c["b"], "gap": g, "overlap": ov})
@@ -281,17 +378,28 @@ def fit(params_path, out):
     for s in data["sweeps"]:
         mv = shape(s["moving"])
         fx, fy, fz = s["from"]
+        length = math.sqrt(fx * fx + fy * fy + fz * fz)
         for a in s["against"]:
-            worst = None
-            for i in range(s["steps"] + 1):
-                t = i / s["steps"]
-                moved = Pos(fx * (1 - t), fy * (1 - t), fz * (1 - t)) * mv
-                g, ov = _gap(moved, shape(a))
-                if worst is None or (ov, -g) > (worst["overlap"], -worst["gap"]):
-                    worst = {"gap": g, "overlap": ov, "at": t}
-            res["sweeps"].append({"moving": s["moving"], "against": a, **worst})
-            print(f"sweep {s['moving']} vs {a}: worst gap {worst['gap']:.3f} mm, "
-                  f"overlap {worst['overlap']:.3f} mm3 at {worst['at']:.2f} of the path")
+            fixed = shape(a)
+            r = _travel(lambda t: _clearance(Pos(fx * (1 - t), fy * (1 - t), fz * (1 - t)) * mv, fixed),
+                        [i / s["steps"] for i in range(s["steps"] + 1)],
+                        lambda t, w: length * abs(w - t), s["min_gap"])
+            res["sweeps"].append({"moving": s["moving"], "against": a, **r})
+            print(f"sweep {s['moving']} vs {a}: {r['result']}, {r['positions']} positions; gap {r['gap']:.3f} mm, "
+                  f"overlap {r['overlap']:.3f} mm3 at {r['at']:.3f} of the path")
+    for j in data["joints"]:
+        lo, hi = j["min"], j["max"]
+        # from the assembly position outwards, so a clash is the nearest one
+        start = sorted({0.0, *(lo + (hi - lo) * i / 24 for i in range(25))}, key=abs)
+        unit = "deg" if j["kind"] == "turn" else "mm"
+        for name in j["moving"]:
+            place, reach = _joint_motion(j, shape(name))
+            for a in j["against"]:
+                fixed = shape(a)
+                r = _travel(lambda u: _clearance(place(u), fixed), start, reach, j["min_gap"])
+                res["joints"].append({"joint": j["name"], "moving": name, "against": a, **r})
+                print(f"joint {j['name']}, {name} vs {a}: {r['result']}, {r['positions']} positions; "
+                      f"gap {r['gap']:.3f} mm, overlap {r['overlap']:.3f} mm3 at {r['at']:.2f} {unit}")
     (out / "fit.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
 
 

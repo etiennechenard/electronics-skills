@@ -1,14 +1,17 @@
 // The DIM and MESH gates over the last build: every expected dimension
 // against its probe (and, in reproduce mode, where each critical number came
 // from), then every printed STL — closed, oriented, one shell, inside the
-// envelope, volume matching the solid — with an overhang report per body.
-// Refuses to judge a stale build.
+// envelope, volume matching the solid, and the body's own wall and overhang
+// limits — with a report per body. Refuses to judge a stale build.
+//
+// Optimized: measuring walls takes ten times as long in a debug build.
 //
 //   dotnet run mech/tools/check.cs [-- --mech <dir>]
 
 #:sdk Microsoft.NET.Sdk
 #:property TargetFramework=net10.0
 #:property NoWarn=CA2266
+#:property Optimize=true
 #:include partmodel.cs
 #:include part.cs
 #:include mech.cs

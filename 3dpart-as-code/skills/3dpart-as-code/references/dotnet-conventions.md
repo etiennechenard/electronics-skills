@@ -20,6 +20,9 @@ var l = Layout.Here(args);     // mech/, from the tool's own folder or --mech <d
 var m = PartDesign.Model;
 ```
 
+- A tool that measures meshes (`check.cs`, `sheet.cs`, `export.cs`) also has
+  `#:property Optimize=true`: `dotnet run` builds Debug, where the wall
+  check takes ten times as long.
 - Run from anywhere: `dotnet run mech/tools/check.cs` (`-- --mech <dir>`
   points at another mech/). Each entry file is its own app; libraries are
   included explicitly, never picked up implicitly.

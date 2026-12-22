@@ -1,6 +1,6 @@
 // The part model: every number the geometry uses — parameters, named fits,
-// bodies, expected dimensions, fit and sweep checks, the measurement sheet
-// and the largest printable part — in one place. part.cs builds a Model from
+// bodies and their print limits, expected dimensions, fit, sweep and joint
+// checks, the measurement sheet and the largest printable part — in one place. part.cs builds a Model from
 // these types; build.cs writes it to params.json for the geometry scripts,
 // which hold no numbers of their own.
 //
@@ -31,32 +31,56 @@ public enum BodyKind { Part, Coupon, Reference }
 public sealed record Param(string Name, double Value, string Unit = "mm", Source Source = Source.Chosen,
     double Tol = 0, bool Critical = false, string Ref = "", string Note = "");
 
-/// A named fit: the gap per side between two mating surfaces, mm (a hole
-/// for a slip-fit pin is pin + 2 × gap). The defaults are typical FDM
-/// starting points; tune them once from printed coupons and keep the tuned
-/// values in part.cs.
-public sealed record Fit(string Name, double Gap, string Note = "");
+/// What a fit is for, which decides how the FIT gate judges it on a tight,
+/// a usual and a loose printer. Slide: must move freely. Snug: goes in by
+/// hand, may need a push. Together: printed in one go, already assembled.
+/// Other: reported, never judged.
+public enum FitUse { Slide, Snug, Together, Other }
+
+/// A named fit: the drawn gap per side between two mating surfaces, mm (a
+/// hole for a slip-fit pin is pin + 2 × gap). The defaults are starting
+/// points for an ordinary FDM printer (references/fits.md).
+public sealed record Fit(string Name, double Gap, string Note = "", FitUse Use = FitUse.Other);
 
 public static class Fits
 {
-    public static readonly Fit Press = new("press", 0.05, "interference-ish: driven in, holds by friction");
-    public static readonly Fit Snug = new("snug", 0.10, "by hand, no play");
-    public static readonly Fit Slip = new("slip", 0.20, "slides or turns freely, little play");
-    public static readonly Fit Loose = new("loose", 0.35, "drops in, visible play");
+    public static readonly Fit Snug = new("snug", 0.15, "by hand, may need a push", FitUse.Snug);
+    public static readonly Fit Slip = new("slip", 0.20, "slides or turns freely, little play", FitUse.Slide);
+    public static readonly Fit Loose = new("loose", 0.35, "drops in, visible play", FitUse.Slide);
+    public static readonly Fit Together = new("together", 0.40, "printed assembled: the gap that does not fuse", FitUse.Together);
 
-    public static IReadOnlyList<Fit> Defaults => [Press, Snug, Slip, Loose];
+    public static IReadOnlyList<Fit> Defaults => [Snug, Slip, Loose, Together];
+}
+
+/// How far a printed surface lands from the drawing, mm per surface, on a
+/// tight, a usual and a loose printer. Positive is extra plastic, so less
+/// room: the real gap is the drawn gap less this for each printed side.
+public sealed record PrinterError(double Tight, double Usual, double Loose)
+{
+    public static readonly PrinterError Fdm = new(0.10, 0.05, -0.05);
 }
 
 /// A body the geometry scripts produce. Up is the part axis that points up
 /// on the printer (+Z, -Z, +X, -X, +Y, -Y): the STL is written in that
 /// orientation, sitting on z = 0; the STEP stays in assembly coordinates.
 /// Color ("#rrggbb") is the body's colour in the renders; unset, the
-/// palette picks one.
+/// palette picks one. MinWall (mm) is the thinnest wall the MESH gate lets
+/// through, MaxOverhang (mm2) the largest single overhang beyond 45 degrees;
+/// unset, both are measured and reported, never judged.
 public sealed record Body(string Name, string Script, string Up = "+Z", BodyKind Kind = BodyKind.Part, string Note = "",
-    string? Color = null)
+    string? Color = null, double? MinWall = null, double? MaxOverhang = null)
 {
     public bool Printed => Kind != BodyKind.Reference;
 }
+
+/// A place where a wall under the body's MinWall is intended: the box
+/// Lo..Hi (assembly coordinates) around both faces of it, and the reason.
+public sealed record ThinOk(string Body, (double X, double Y, double Z) Lo, (double X, double Y, double Z) Hi, string Why);
+
+/// Rough print settings for the filament estimate alone (check.cs's report):
+/// the slicer keeps the real ones, and no gate reads these. ShellMm is the
+/// solid skin (walls, top and bottom), Infill the filled share of the rest.
+public sealed record PrintEstimate(double ShellMm, double Infill, double DensityGcm3);
 
 /// A KiCad board shown in place, with its parts' 3D models, in the assembly
 /// renders and assembly.step. Display only: it is never fit-checked (KiCad's
@@ -106,14 +130,30 @@ public sealed record ExpectedDim(string Probe, double Nominal, double Tol, strin
 }
 
 /// A and B must not overlap and must keep at least MinGap between them (in
-/// assembly coordinates).
-public sealed record FitCheck(string A, string B, double MinGap, string Note = "");
+/// assembly coordinates). Fit names the fit the pair is drawn with, which
+/// the FIT gate then judges on a tight, a usual and a loose printer.
+public sealed record FitCheck(string A, string B, double MinGap, string Note = "", string? Fit = null);
 
 /// Moving travels in a straight line from its assembly position offset by
 /// From to its assembly position (an insertion path) and must stay MinGap
-/// clear of every Against body all the way; Steps samples the path.
+/// clear of every Against body all the way. Steps is the first sampling;
+/// pac.py then refines between the samples until the whole path is proven
+/// clear, or its step limit is reached (a close guide). AllowSampled says
+/// that sampled positions alone are enough then.
 public sealed record SweepCheck(string Moving, (double X, double Y, double Z) From, string[] Against,
-    double MinGap, int Steps = 24, string Note = "");
+    double MinGap, int Steps = 24, string Note = "", bool AllowSampled = true);
+
+public enum JointKind { Slide, Turn }
+
+/// Bodies that move together in use, from Min to Max: mm along Axis (Slide),
+/// or degrees around the line through At along Axis, right-handed (Turn). 0
+/// is the assembly position. They must stay MinGap clear of every Against
+/// body over the whole travel. Joints are checked one at a time, everything
+/// else in its assembly position. AllowSampled as in SweepCheck, but off:
+/// a travel that could not be proven fails unless this says otherwise.
+public sealed record Joint(string Name, JointKind Kind, string[] Moving, (double X, double Y, double Z) Axis,
+    (double X, double Y, double Z) At, double Min, double Max, string[] Against, double MinGap, string Note = "",
+    bool AllowSampled = false);
 
 /// The largest part the printer takes, mm. A printed body fits when its
 /// bounding box in print orientation fits as is or turned 90° about z.
@@ -141,6 +181,11 @@ public sealed class Model
     public IReadOnlyList<ExpectedDim> Dims { get; init; } = [];
     public IReadOnlyList<FitCheck> Clearances { get; init; } = [];
     public IReadOnlyList<SweepCheck> Sweeps { get; init; } = [];
+    public IReadOnlyList<Joint> Joints { get; init; } = [];
+    /// The printer the named fits are judged on.
+    public PrinterError Printer { get; init; } = PrinterError.Fdm;
+    public IReadOnlyList<ThinOk> ThinSpots { get; init; } = [];
+    public PrintEstimate? Estimate { get; init; }
     public IReadOnlyList<Measurement> Measurements { get; init; } = [];
     public IReadOnlyList<Annotation> Annotations { get; init; } = [];
     /// Files outside tools/ and parts/ the model or a script reads (board
@@ -149,6 +194,9 @@ public sealed class Model
     public IReadOnlyList<string> Inputs { get; init; } = [];
     public IReadOnlyList<Board> Boards { get; init; } = [];
     public IReadOnlyList<AssemblyView> Views { get; init; } = [];
+
+    /// Whether pac.py's fit stage has anything to measure.
+    public bool HasFitChecks => Clearances.Count > 0 || Sweeps.Count > 0 || Joints.Count > 0;
 
     /// Inputs plus every board file.
     public IEnumerable<string> AllInputs => Inputs.Concat(Boards.Select(b => b.Pcb)).Distinct();
@@ -215,6 +263,10 @@ public sealed class Model
         }
         foreach (var f in Fits.Where(f => f.Gap < 0))
             bad.Add($"fit '{f.Name}': negative gap");
+        if (!(Printer.Loose <= Printer.Usual && Printer.Usual <= Printer.Tight))
+            bad.Add("printer errors must be ordered loose <= usual <= tight (positive is extra plastic)");
+        if (Estimate is { } est && !(est.ShellMm > 0 && est.DensityGcm3 > 0 && est.Infill is >= 0 and <= 1))
+            bad.Add("print estimate: the shell and density must be positive, the infill 0 to 1");
         foreach (var b in Bodies)
         {
             if (!Ups.Contains(b.Up))
@@ -227,8 +279,23 @@ public sealed class Model
                 bad.Add($"body '{b.Name}': reserved (the assembly renders and build/assembly.step)");
             if (b.Color is { } c && !IsColor(c))
                 bad.Add($"body '{b.Name}': color '{c}' is not #rrggbb");
+            if (b.MinWall is { } mw && !(mw > 0))
+                bad.Add($"body '{b.Name}': the wall limit must be positive");
+            if (b.MaxOverhang is { } mo && !(mo > 0))
+                bad.Add($"body '{b.Name}': the overhang limit must be positive");
+            if (!b.Printed && (b.MinWall ?? b.MaxOverhang) is not null)
+                bad.Add($"body '{b.Name}': wall and overhang limits are for printed bodies");
         }
         var names = Bodies.Select(b => b.Name).ToHashSet();
+        foreach (var t in ThinSpots)
+        {
+            if (!names.Contains(t.Body))
+                bad.Add($"thin spot on {t.Body}: no body '{t.Body}'");
+            if (string.IsNullOrWhiteSpace(t.Why))
+                bad.Add($"thin spot on {t.Body}: no reason given");
+            if (!(t.Lo.X < t.Hi.X && t.Lo.Y < t.Hi.Y && t.Lo.Z < t.Hi.Z))
+                bad.Add($"thin spot on {t.Body}: the box is empty (Lo must be below Hi on every axis)");
+        }
         Dups("board", Boards.Select(b => b.Name));
         foreach (var b in Boards)
         {
@@ -294,6 +361,17 @@ public sealed class Model
                 bad.Add($"fit check {c.A}/{c.B}: a body against itself");
             if (c.MinGap < 0)
                 bad.Add($"fit check {c.A}/{c.B}: negative gap");
+            if (c.Fit is not { } fn)
+                continue;
+            var kinds = Bodies.Where(b => b.Name == c.A || b.Name == c.B).ToList();
+            if (Fits.FirstOrDefault(f => f.Name == fn) is not { } fit)
+                bad.Add($"fit check {c.A}/{c.B}: no fit '{fn}'");
+            else if (kinds.Count > 0 && !kinds.Any(b => b.Printed))
+                bad.Add($"fit check {c.A}/{c.B}: fit '{fn}' between two bodies that are not printed");
+            else if (fit.Use == FitUse.Together && kinds.Any(b => !b.Printed))
+                bad.Add($"fit check {c.A}/{c.B}: fit '{fn}' is for parts printed together, and one of these is not printed");
+            else if (c.MinGap > fit.Gap + 1e-9)
+                bad.Add($"fit check {c.A}/{c.B}: asks for more gap than its fit '{fn}' draws");
         }
         foreach (var s in Sweeps)
         {
@@ -309,6 +387,26 @@ public sealed class Model
                 bad.Add($"sweep of {s.Moving}: negative gap");
             if (s.Against.Contains(s.Moving))
                 bad.Add($"sweep of {s.Moving}: a body against itself");
+        }
+        Dups("joint", Joints.Select(j => j.Name));
+        foreach (var j in Joints)
+        {
+            foreach (var n in j.Moving.Concat(j.Against).Where(n => !names.Contains(n)).Distinct())
+                bad.Add($"joint '{j.Name}': no body '{n}'");
+            if (j.Moving.Length == 0)
+                bad.Add($"joint '{j.Name}': nothing moves");
+            if (j.Against.Length == 0)
+                bad.Add($"joint '{j.Name}': nothing to move against");
+            foreach (var n in j.Moving.Intersect(j.Against))
+                bad.Add($"joint '{j.Name}': '{n}' both moves and stays");
+            if (j.Axis == (0, 0, 0))
+                bad.Add($"joint '{j.Name}': zero axis");
+            if (!(j.Min < j.Max))
+                bad.Add($"joint '{j.Name}': Min must be below Max");
+            else if (!(j.Min <= 0 && j.Max >= 0))
+                bad.Add($"joint '{j.Name}': the travel must include 0, the assembly position");
+            if (j.MinGap < 0)
+                bad.Add($"joint '{j.Name}': negative gap");
         }
         var pnames = Params.Select(p => p.Name).ToHashSet();
         foreach (var m in Measurements)
@@ -377,6 +475,14 @@ public sealed class Model
                 ["moving"] = s.Moving, ["from"] = V(s.From),
                 ["against"] = new JsonArray([.. s.Against.Select(a => (JsonNode)a)]),
                 ["min_gap"] = s.MinGap, ["steps"] = s.Steps,
+            })]),
+            ["joints"] = new JsonArray([.. Joints.Select(j => (JsonNode)new JsonObject
+            {
+                ["name"] = j.Name, ["kind"] = Lower(j.Kind),
+                ["moving"] = new JsonArray([.. j.Moving.Select(a => (JsonNode)a)]),
+                ["axis"] = V(j.Axis), ["at"] = V(j.At), ["min"] = j.Min, ["max"] = j.Max,
+                ["against"] = new JsonArray([.. j.Against.Select(a => (JsonNode)a)]),
+                ["min_gap"] = j.MinGap,
             })]),
             ["boards"] = new JsonArray([.. Boards.Select(b => (JsonNode)new JsonObject
             {

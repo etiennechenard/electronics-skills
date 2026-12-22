@@ -26,17 +26,21 @@ Python venv, the templates and the test suite.
 Then:
 
 - **`mech/tools/part.cs`** holds every number: parameters (with tolerance,
-  source and whether critical), named fits (press, snug, slip, loose — gap
-  per side, tuned from printed coupons), bodies and their print
-  orientation, expected dimensions, clearance and insertion-sweep checks,
+  source and whether critical), named fits (snug, slip, loose, together —
+  gap per side, chosen to work without a test print), bodies with their
+  print orientation and their wall and overhang limits, expected
+  dimensions, clearance, insertion-path and joint checks,
   the printer envelope, and in reproduce mode the measurement sheet.
 - **`mech/parts/*.py`** — build123d scripts — read those numbers, build the
   bodies in assembly coordinates and probe the features part.cs expects.
   They hold no numbers of their own.
 - **The gates:** `build.cs` (valid solids) → `check.cs` (`DIM PROBLEMS: 0`:
   every probe within tolerance; `MESH PROBLEMS: 0`: watertight, oriented,
-  one shell, inside the printer, volume matching the solid) → `fit.cs`
-  (`FIT PROBLEMS: 0`: no overlap, every gap, every insertion path clear) →
+  one shell, inside the printer, volume matching the solid, no wall or
+  overhang past its limit; it also estimates the filament) → `fit.cs`
+  (`FIT PROBLEMS: 0`: no overlap, every gap, every insertion path and joint
+  checked over its whole travel, every named fit that has a use (slide,
+  snug, together) on a tight, a usual and a loose printer) →
   `render.cs` (PNG views for people and reviewers: print poses, the
   assembly with the real KiCad boards in place, open / cutaway / exploded
   views of the inside) → `export.cs` (refuses
@@ -53,8 +57,8 @@ Then:
   and asks the agent to apply them; `sheet.cs -- pull` writes the changes
   back into `part.cs` (which stays the single source of truth) and the
   pipeline reruns. In reproduce mode the sheet is also the measurement sheet.
-- **Coupons** — small slices of the critical features, cut from the real
-  bodies — print in minutes, before the part, and tune the fits.
+- **Coupons**, optional — small slices of the critical features, cut from
+  the real bodies — print in minutes, to tune a fit that really matters.
 - **`/3dpart-review`** sweeps cheap read-only reviewer agents over the docs,
   part.cs, the scripts and the renders in waves (dimensions against mating
   parts' datasheets, printability, fits, docs consistency); the session
@@ -74,17 +78,18 @@ Then:
     ├── 3dpart-as-code/
     │   ├── SKILL.md         the map: rules, pipeline, toolchain, templates, gotchas
     │   ├── references/      kickoff, step1 … step6, reproduce mode, pcb bridge,
-    │   │                    project structure, dotnet conventions, make
+    │   │                    project structure, dotnet conventions, fits, make
     │   │                    (the pipeline), brief (the shared brief format)
     │   ├── templates/       copied into a project's mech/tools/ (and parts/):
     │   │     partmodel.cs   the model types: Param, Fit, Body, ExpectedDim,
-    │   │                    FitCheck, SweepCheck, Envelope, Measurement,
+    │   │                    FitCheck, SweepCheck, Joint, Envelope, Measurement,
     │   │                    Board, AssemblyView, Model
     │   │     part.cs        the project's model — ships a worked example
     │   │                    (L-bracket, slip-fit pin, hole coupon)
     │   │     mech.cs        mech/ layout, build inputs, the kicad-cli board
     │   │                    exports, the venv runner
-    │   │     stl.cs         STL read/write + mesh checks, envelope, overhang
+    │   │     stl.cs         STL read/write + mesh checks, envelope, overhang,
+    │   │                    wall thickness, filament estimate
     │   │     raster.cs      dependency-free renderer → PNG
     │   │     checks.cs      the DIM / MESH / FIT / staleness gates (content hashes
     │   │                    against build/inputs.json)
@@ -99,7 +104,7 @@ Then:
     │   │     requirements.txt   build123d pinned
     │   └── tests/           xUnit suite: mesh, renderer + PNG, model, gates,
     │                        and the example through the whole pipeline with
-    │                        three deliberate breaks each gate must catch
+    │                        deliberate breaks each gate must catch
     └── 3dpart-review/         the multi-wave review sweep (its own skill)
          ├── SKILL.md
          └── references/     wave-protocol.md, zcode-wall-clock.md

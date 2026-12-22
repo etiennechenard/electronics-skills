@@ -72,13 +72,13 @@ scan (`Chosen`, not critical).
 The DIM gate's source rule fails every critical parameter that is still
 `Chosen` — the build cannot pass while a critical number is a guess.
 
-## 5. Model, print a coupon, compare
+## 5. Model, compare, print
 
-Model from the measured values, gates green, then print **coupons** of the
-critical interfaces first (`step5-render-coupons.md`) and test them on the
-real mating parts. Measure the printed coupon too: the difference between
-the measured original and the printed copy tunes the named fits. Rebuild,
-re-sheet, and only then print the whole part.
+Model from the measured values, gates green, then print. When an interface
+is critical or the print is long, print a **coupon** of it first (optional,
+`step5-render-coupons.md`), test it on the real mating part and measure it:
+the difference between the measured original and the printed copy tunes the
+named fits. Then rebuild and re-sheet before printing the whole part.
 
 ## The rules this mode adds
 

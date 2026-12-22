@@ -118,8 +118,8 @@ kicad-cli pcb export step --subst-models --min-distance 0.01mm -f -o pcb/build/c
   (`pac.import_step`) and places it from part.cs numbers (KiCad's STEP
   origin is the page origin unless `--grid-origin`/`--drill-origin`/
   `--user-origin` is given: pick one and keep it).
-- Typical checks: the board against every case body (`FitCheck`, the
-  loose fit), the board's slide into its slots (`SweepCheck`), connector
+- Typical checks: the board against every case body (`FitCheck` with
+  `Fit: "loose"`), the board's slide into its slots (`SweepCheck`), connector
   mates (a keep-out the size of the mating plug, in front of the cutout,
   against the case).
 
