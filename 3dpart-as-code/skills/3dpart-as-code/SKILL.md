@@ -1,11 +1,11 @@
 ---
 name: 3dpart-as-code
-description: Build 3D-printable parts design-as-code — every number in a C# part.cs single source of truth, geometry in build123d scripts that hold none, STL/STEP regenerated as build outputs and gated (dimensions probed off the solid, watertight single-shell meshes inside the printer envelope, clearance and insertion-sweep fits), with tooling as .NET 10 file-based apps (dotnet run tool.cs) in mech/tools. Design mode invents a part (an enclosure from a pcb-as-code board, a bracket); reproduce mode copies an existing one from a caliper measurement sheet. Use to work in a printed-part project (mech/, part.cs, parts/*.py) — adding a body, changing a dimension or fit, regenerating, checking, exporting STL for the slicer — or to add printed parts to an existing repository. For a new project, start with /project-as-code.
+description: Build 3D-printable parts design-as-code — every number in a C# part.cs single source of truth, geometry in build123d scripts that hold none, STL/STEP regenerated as build outputs and gated (dimensions probed off the solid, watertight single-shell meshes inside the printer envelope, wall and overhang limits, clearances, insertion paths and joints over their full travel, fits judged on three printers), with tooling as .NET 10 file-based apps (dotnet run tool.cs) in mech/tools. Design mode invents a part (an enclosure from a pcb-as-code board, a bracket); reproduce mode copies an existing one from a caliper measurement sheet. Use to work in a printed-part project (mech/, part.cs, parts/*.py) — adding a body, changing a dimension or fit, regenerating, checking, exporting STL for the slicer — or to add printed parts to an existing repository. For a new project, start with /project-as-code.
 ---
 
 # 3dpart-as-code
 
-**The part lives in code; STL and STEP are build outputs.** One C# file (`part.cs`) holds every number — parameters, named fits, bodies, expected dimensions, clearances, the measurement sheet, the largest printable part. build123d scripts (`parts/*.py`) read those numbers from `params.json`, build the solids and probe their features; C# gates check the probes, the meshes and the fits; an exporter refuses anything stale or dirty. The workflow ends at a validated STL + STEP: printer, slicer and their settings stay out of it.
+**The part lives in code; STL and STEP are build outputs.** One C# file (`part.cs`) holds every number — parameters, named fits, bodies, expected dimensions, clearances and joints, the measurement sheet, the largest printable part. build123d scripts (`parts/*.py`) read those numbers from `params.json`, build the solids and probe their features; C# gates check the probes, the meshes and the fits; an exporter refuses anything stale or dirty. The workflow ends at a validated STL + STEP: printer, slicer and their settings stay out of it.
 
 **Starting a new project? Run `/project-as-code` first.** It writes the project brief, checks the tools and runs this skill's kickoff from it (after the boards', when there are boards). This skill's own kickoff runs alone to add printed parts to an existing repository, or for a part on its own.
 
@@ -13,7 +13,7 @@ This file is the map; read the reference named for the stage you are working (pa
 
 ## Hard rules
 
-1. **`part.cs` is the single source of truth.** Every number lives there: parameters (with tolerance, source and whether critical), named fits (press, snug, slip, loose — gap per side), bodies and their print orientation, expected dimensions, clearances and sweeps, the measurement sheet, the printer envelope. `build.cs` writes it to `build/params.json`.
+1. **`part.cs` is the single source of truth.** Every number lives there: parameters (with tolerance, source and whether critical), named fits (snug, slip, loose, together — gap per side), bodies with their print orientation and wall/overhang limits, expected dimensions, clearances, sweeps and joints, the measurement sheet, the printer envelope. `build.cs` writes it to `build/params.json`.
 2. **Geometry scripts hold no numbers.** `parts/<name>.py` reads `params.json` through `pac.py`, builds its bodies in assembly coordinates, registers them, probes the features part.cs expects, and calls `pac.finish()`. A literal dimension in a script is a bug (0, 1, 2 and ±1 as arithmetic are fine; a probe window's pads are the one exception — they place a measuring box, they never size the part).
 3. **Regenerate, never hand-edit the outputs.** Opening the STEP in Fusion 360 (or any CAD) to LOOK is encouraged; a change made there is lost on the next build. Lasting changes go into `part.cs` or a script.
 4. **Every stage gates**: build OK → `DIM PROBLEMS: 0` → `MESH PROBLEMS: 0` → `FIT PROBLEMS: 0` → renders → export. Every tool after build refuses a stale build — judged by content (sha256 of every input against `build/inputs.json`, the record a good build leaves), so a git checkout that keeps the bytes is not a change; the exporter re-runs the gates and refuses anything dirty. Regenerate with `dotnet run mech/tools/make.cs`: it runs only the stale stages (`references/make.md`).
@@ -26,11 +26,11 @@ This file is the map; read the reference named for the stage you are working (pa
 | Step | Produces | Gate | Read |
 |---|---|---|---|
 | 0. kickoff | interrogation (from `docs/brief.md` when /project-as-code wrote one), `mech/` scaffold, venv (build123d pinned), templates + suite copied, docs/mech.md | smoke + unit tests pass | `references/kickoff.md` |
-| 1. part.cs | parameters, fits, bodies, expected dims, clearances/sweeps (reproduce: the measurement sheet) | `Model.Validate()` empty, model tests | `references/step1-part.md` (+ `references/reproduce-mode.md`) |
+| 1. part.cs | parameters, fits, bodies, expected dims, clearances/sweeps/joints (reproduce: the measurement sheet) | `Model.Validate()` empty, model tests | `references/step1-part.md`, `references/fits.md` (+ `references/reproduce-mode.md`) |
 | 2. geometry | `parts/*.py` → STEP, STL (print pose), assembly STL, probes; `build.cs` (plus the boards' kicad-cli STEP exports) | `BUILD PROBLEMS: 0` (valid solids, every body built) | `references/step2-geometry.md` |
-| 3. check | probes vs part.cs; printed meshes; envelope; overhang report; `check.cs` | `DIM PROBLEMS: 0`, `MESH PROBLEMS: 0` | `references/step3-check.md` |
-| 4. fit | clearances and insertion sweeps on the STEPs (mating boards and keep-outs as reference bodies); `fit.cs` | `FIT PROBLEMS: 0` | `references/step4-fit.md` |
-| 5. render + coupons | PNG views (print poses, the assembly with the boards in place, open / cutaway / exploded views, numbered parameter dimensions, callouts); coupon bodies printed first; `render.cs` | read the renders | `references/step5-render-coupons.md` |
+| 3. check | probes vs part.cs; printed meshes; envelope; thinnest wall and largest overhang against the body's limits; filament estimate; `check.cs` | `DIM PROBLEMS: 0`, `MESH PROBLEMS: 0` | `references/step3-check.md` |
+| 4. fit | clearances, insertion sweeps and joints on the STEPs (mating boards and keep-outs as reference bodies), named fits on three printers; `fit.cs` | `FIT PROBLEMS: 0` | `references/step4-fit.md` |
+| 5. render + coupons | PNG views (print poses, the assembly with the boards in place, open / cutaway / exploded views, numbered parameter dimensions, callouts); optional coupon bodies; `render.cs` | read the renders | `references/step5-render-coupons.md` |
 | sheet | `mech/params.xlsx`: every number beside the renders; the user edits cells, `sheet.cs -- pull` writes them back into part.cs | `SHEET PROBLEMS: 0` / `PULL PROBLEMS: 0` | `references/step5-render-coupons.md` (the parameter sheet) |
 | 6. export | `out/`: STL + STEP per printed body, assembly.step, renders, manifest; `export.cs` | refuses stale or dirty | `references/step6-export.md` |
 | make | every stale stage above (build → check → fit → render → export), in order; `make.cs` | each stage's gate; `--status` = `STALE STAGES: 0` | `references/make.md` |
@@ -54,13 +54,13 @@ The versions named here are the tested ones: recommendations, not pins. A newer 
 
 | File | Provides |
 |---|---|
-| `partmodel.cs` | `PartModel`: `Param`, `Fit`/`Fits`, `Body` (+`BodyKind` Part/Coupon/Reference, `Up`, `Color`), `Board` (a KiCad board shown in the renders), `AssemblyView` (open / cutaway / exploded renders), `ExpectedDim`, `FitCheck`, `SweepCheck`, `Envelope`, `Measurement`, `Model` (`Validate`, `ToJson`, `Write`, `SheetMarkdown`) |
+| `partmodel.cs` | `PartModel`: `Param`, `Fit`/`Fits` (+`FitUse`), `PrinterError`, `Body` (+`BodyKind` Part/Coupon/Reference, `Up`, `Color`, `MinWall`, `MaxOverhang`), `ThinOk`, `PrintEstimate`, `Board` (a KiCad board shown in the renders), `AssemblyView` (open / cutaway / exploded renders), `ExpectedDim`, `FitCheck`, `SweepCheck`, `Joint`, `Envelope`, `Measurement`, `Model` (`Validate`, `ToJson`, `Write`, `SheetMarkdown`) |
 | `part.cs` | `Part.PartDesign.Model` — the project's model; ships a worked example (L-bracket, slip-fit pin, hole coupon) |
 | `mech.cs` | `Mech`: `Layout` (every path under mech/, the build's inputs — following `#:include` lines, so a board project's `case.cs` counts), `Python` (venv ensure, run a script, pac stages), `KiCad` (find kicad-cli, export a board's STEPs), `Deliverables` (out/ written only on change; STEP compared without its clock, numbering and colour order) |
-| `stl.cs` | `Mesh`: STL read/write, `MeshCheck.Analyze` (open/non-manifold/misoriented edges, shells, degenerate, volume, overhang), `FitsEnvelope` |
+| `stl.cs` | `Mesh`: STL read/write, `MeshCheck.Analyze` (open/non-manifold/misoriented edges, shells, degenerate, volume, overhang), `LargestOverhang`, `Grams`, `FitsEnvelope`, `WallCheck.Measure` (thinnest wall) |
 | `raster.cs` | `Raster`: software renderer → PNG (views, crease/silhouette lines, callouts, scale bar), no dependencies |
-| `checks.cs` | `Checks`: `Probes.Load`, `Gates.Dims/Sources/Outputs/Meshes/Fit/Stale/BuildOutputs`, `Gates.Report`, `BuildRecord` (build/inputs.json: the inputs' hashes at a good build's start) |
-| `pac.py` | the build123d helper: `load`, `body`, `probe`, `probe_cyl`, `probe_extent`, `region`, `coupon`, `import_step`, `finish`; stages `fit` and `assembly` (assembly.step, the placed boards, the views' cut bodies) |
+| `checks.cs` | `Checks`: `Probes.Load`, `Gates.Dims/Sources/Outputs/Meshes/Fit/PrintedFits/Stale/BuildOutputs`, `Gates.Report`, `BuildRecord` (build/inputs.json: the inputs' hashes at a good build's start) |
+| `pac.py` | the build123d helper: `load`, `body`, `probe`, `probe_cyl`, `probe_extent`, `region`, `coupon`, `import_step`, `finish`; stages `fit` (clearances, sweeps, joints: proven, sampled or clash) and `assembly` (assembly.step, the placed boards, the views' cut bodies) |
 | `parts/bracket.py` | the example's geometry |
 | `partedit.cs` | `PartEdit`: `Literals.Locate/SetValue/SetArgument` — find and rewrite one numeric literal in part.cs by its syntax tree (Roslyn) |
 | `paramsheet.cs` | `ParamSheet`: `Sheet.Write` (params.xlsx via ClosedXML), `Sheet.Read` (edits, problems, warnings), `Sheet.Apply` |
@@ -70,7 +70,7 @@ The versions named here are the tested ones: recommendations, not pins. A newer 
 | `smoke.cs` | proves the include path: `dotnet run mech/tools/smoke.cs` |
 | `requirements.txt` | the pinned kernel |
 
-The xUnit suite in `tests/` compiles the libraries directly and runs the example through the whole pipeline — then breaks a dimension, a fit and the build's freshness and expects each gate to catch it. The pipeline tests need `PAC_PYTHON` (a venv from requirements.txt) and return early, reporting as passed, without it: `dotnet test "${CLAUDE_PLUGIN_ROOT}/skills/3dpart-as-code/tests"`. Kickoff copies templates and tests into the project.
+The xUnit suite in `tests/` compiles the libraries directly and runs the example through the whole pipeline — then breaks a dimension, a wall limit, a fit and the build's freshness and expects each gate to catch it. The pipeline tests need `PAC_PYTHON` (a venv from requirements.txt) and return early, reporting as passed, without it: `dotnet test "${CLAUDE_PLUGIN_ROOT}/skills/3dpart-as-code/tests"`. Kickoff copies templates and tests into the project.
 
 ## Gotchas (each paid for)
 
@@ -78,7 +78,9 @@ The xUnit suite in `tests/` compiles the libraries directly and runs the example
 - `a.distance_to(b)` measures surface to surface: a body **buried inside** another reads a positive distance. pac's fit stage checks the overlap volume first — do the same in any ad-hoc check.
 - An empty boolean result is an empty `Compound`, not `None`: test `.solids()`, never truthiness.
 - The STL is in **print pose** (`up` axis to +Z, centred, on z = 0) — the STEP and `build/asm/*.stl` stay in assembly coordinates. Measure fits on the STEPs, printability on the STLs.
-- Holes print small and bosses print fat on FDM: the named fits carry that, per side. Tune them once from a coupon and keep the tuned values in part.cs; never fudge one hole.
+- Holes print small and bosses print fat on FDM: the named fits carry that, per side, and `Fit:` on a clearance judges it on a tight, a usual and a loose printer. If a print or a coupon says otherwise, tune the named fit (or `Printer`) in part.cs; never fudge one hole. No press fits: let something bend (`references/fits.md`).
+- Tools that measure meshes carry `#:property Optimize=true`: `dotnet run tool.cs` builds Debug, where the wall check is ten times slower.
+- **Upgrading a project from before 0.4.0**: copy the templates (not part.cs or stages.cs) and `tests/` again. The fits its part.cs declares stay as they are (a part.cs with no `Fits = [...]` was on the defaults and gets the new gaps: declare the old ones to keep them); add `Use` to its fits and `Fit:` to its clearances to have them judged. `Fits.Press` is gone from the defaults: a part.cs that names `press` must declare it. A sweep that passed on 25 positions may now show a clash between two of them: that one is real.
 - `mech/params.xlsx` is a generated, gitignored front-end; part.cs stays the truth. **Excel locks an open file**: close it before `sheet.cs` regenerates (it prints `params.xlsx is open (close it in Excel and re-run)`); `sheet.cs -- pull` reads only what was saved. xlsx, never CSV: a French-locale Excel saves CSV with `;` and decimal commas. `sheet.cs` and `export.cs` use the ClosedXML and Roslyn packages (`#:package`), so their first run downloads from NuGet; `dotnet run` needs no `PublishAot=false` (the spike built with no trim/AOT warnings). `export.cs` refuses a sheet holding edits that were never pulled.
 - File-based apps compile trimmed/AOT-checked: build JSON with `JsonNode` implicit conversions (`new JsonArray(x, y)`), not generic `Add<T>` on doubles — that throws at run time.
 - An enclosure hides what it holds: declare `AssemblyView`s (open, cutaway, exploded) and, on a pcb-as-code project, a `Board` per board (`Replaces` its keep-outs) from the start, or no render ever shows a board on its standoffs. A `Board`'s Origin is the board's design centre on the KiCad page: read the pcb project's constant.
@@ -90,6 +92,7 @@ The xUnit suite in `tests/` compiles the libraries directly and runs the example
 
 | File | Read when |
 |---|---|
+| `references/fits.md` | choosing a gap, a snap or a catch; reading the three-printer line |
 | `references/reproduce-mode.md` | copying an existing part: sheet, callouts, the measure loop |
 | `references/make.md` | regenerating: make.cs, stages.cs, stamps, the board pipeline handing over, the Stop hook |
 | `references/pcb-bridge.md` | an enclosure or bracket that mates with a pcb-as-code board |

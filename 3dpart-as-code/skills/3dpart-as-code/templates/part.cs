@@ -24,10 +24,10 @@ public static class PartDesign
         // The fits: one literal gap per line, so each can be tuned from the sheet.
         Fit[] fits =
         [
-            new("press", 0.05, "interference-ish: driven in, holds by friction"),
-            new("snug", 0.10, "by hand, no play"),
-            new("slip", 0.20, "slides or turns freely, little play"),
-            new("loose", 0.35, "drops in, visible play"),
+            new("snug", 0.15, "by hand, may need a push", FitUse.Snug),
+            new("slip", 0.20, "slides or turns freely, little play", FitUse.Slide),
+            new("loose", 0.35, "drops in, visible play", FitUse.Slide),
+            new("together", 0.40, "printed assembled: the gap that does not fuse", FitUse.Together),
         ];
         var slip = fits.First(f => f.Name == "slip");
         Param[] ps =
@@ -81,7 +81,8 @@ public static class PartDesign
             Params = ps,
             Bodies =
             [
-                new("bracket", "parts/bracket.py", "+Z", Note: "base on the bed; the screw holes print horizontal"),
+                new("bracket", "parts/bracket.py", "+Z", Note: "base on the bed; the screw holes print horizontal",
+                    MinWall: 1.2, MaxOverhang: 40),
                 new("pin", "parts/bracket.py", "+Z"),
                 new("hole-coupon", "parts/bracket.py", "+Z", BodyKind.Coupon, "the base around the pin hole"),
             ],
@@ -96,10 +97,12 @@ public static class PartDesign
                 ExpectedDim.Of(P(ps, "upright.h"), "bracket.bbox.z", 0.01),
                 ExpectedDim.Of(P(ps, "pin.l"), "pin.bbox.z", 0.01),
             ],
-            // the pin sits in its hole with the slip gap all round, and goes
-            // in from above without touching
-            Clearances = [new("pin", "bracket", slip.Gap * 0.75, "radial slip gap")],
+            // the pin sits in its hole with the slip gap all round, goes in
+            // from above without touching, and turns freely once there
+            Clearances = [new("pin", "bracket", slip.Gap * 0.75, "radial slip gap", Fit: "slip")],
             Sweeps = [new("pin", (0, 0, 25), ["bracket"], slip.Gap * 0.75, Note: "dropped in from above")],
+            Joints = [new("pin-turn", JointKind.Turn, ["pin"], (0, 0, 1), (0, hy, 0), -180, 180, ["bracket"], slip.Gap * 0.5)],
+            Estimate = new(ShellMm: 1.2, Infill: 0.2, DensityGcm3: 1.27),
             Annotations = annotations,
             // the bracket cut through the pin's axis: the pin in its hole; the
             // pin lifted out; the hole with the pin hidden

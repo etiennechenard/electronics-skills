@@ -1,4 +1,4 @@
-# Step 4 — fit: clearances and insertion paths
+# Step 4 — fit: clearances, insertion paths and joints
 
 `dotnet run mech/tools/fit.cs` runs `pac.py fit` on the built STEPs and
 gates `build/fit.json`.
@@ -8,13 +8,41 @@ gates `build/fit.json`.
 - **Clearance** (`FitCheck`): the overlap volume of the two bodies, then
   their minimum surface distance. Overlap > 0.001 mm³ or a gap under
   `MinGap` is a problem.
-- **Sweep** (`SweepCheck`): the moving body is placed at `Steps + 1` points
-  along the straight path from `position + From` to its position; at each
-  point against each `Against` body, overlap then distance. The worst point
-  is reported with where it sits on the path (0 = start, 1 = home).
+- **Sweep** (`SweepCheck`): the moving body travels the straight path from
+  `position + From` to its position, against each `Against` body. Positions
+  are reported along the path (0 = start, 1 = home).
+- **Joint** (`Joint`): the moving bodies slide or turn over `Min..Max`,
+  each against each `Against` body. Positions are in mm or degrees.
+- **Named fit** (`FitCheck(..., Fit: "slip")`): the fit's gap on a tight, a
+  usual and a loose printer (`fits.md`).
 
 The overlap comes first because `distance_to` measures surface to surface:
 a body buried entirely inside another reads a positive distance.
+
+## Proven, sampled, clash
+
+A sweep starts with `Steps + 1` positions, a joint with 25 and its
+assembly position. Between two of
+them the gap cannot shrink by more than the body travels, so the tool
+knows how close it could get in between, and adds positions where that is
+not enough:
+
+| Result | Means | Gate |
+|---|---|---|
+| `proven` | clear by MinGap at every position, not just the tried ones | passes |
+| `sampled` | no tried position was too close, but some stretch between them stays unproven | a sweep passes, a joint fails |
+| `clash` | a position overlaps or is under MinGap; the first one met is given | fails |
+
+`sampled` is normal for a part guided closely all the way (a panel in a
+groove, a pin in its hole along its axis): proving it would take thousands
+of positions, and the tool stops after 400 more. `AllowSampled` sets which
+way it goes: true by default on a sweep, false on a joint. For a joint
+that slides on its guide, set it to true and say why in `Note`; or lower
+`MinGap`, since the proof needs the real gap to be clearly above it.
+
+Each joint moves alone, the others at rest: two that can collide with each
+other at some combination of positions are not seen. Declare a keep-out
+body for the swing of one, and check the other against it.
 
 ## Reference bodies
 
@@ -46,6 +74,7 @@ when the path is guided.
 
 A sweep is a straight line. A part that tilts in, or goes in two moves,
 takes two sweeps (one per segment: the second starts where the first
-ends), or a keep-out body that covers the swing. Cost grows with
-`Steps` × bodies × solid complexity; 24 steps is plenty for a smooth path,
-more only near a tight spot.
+ends). A part that swings is a `Joint`. Cost grows with positions × bodies ×
+solid complexity: a pair that stays far apart takes about 25 positions, a
+closely guided one about 425 (10 to 15 s on a detailed part). Leave `Steps`
+at 24: the tool adds positions where they matter.

@@ -24,8 +24,8 @@ You are a read-only fresh-eyes reviewer in a 3dpart-as-code `3dpart-review` swee
 ## Checks, in priority order (the `(parts)` ones apply to renders and probes)
 
 - **datasheet** — the top check. A dimension of a mate in part.cs vs its datasheet: screw clearance and head counterbore, insert hole diameter and depth, a connector cutout vs the connector's body and its mating plug, a board's outline and holes vs the board files. Cite the part.cs line AND the document's number.
-- **fit** — a mate with no `FitCheck`; an insertion path with no `SweepCheck`; a gap typed as a bare number instead of a named fit; a fit class wrong for the function (a press fit on a part that must come apart, slip on a part that must not rattle); a `MinGap` looser than the fit it guards.
-- **printability** (parts) — in the declared `Up`: a wall thinner than about two extrusion widths (~0.8 mm for a 0.4 nozzle), a floating island, a long unsupported bridge, a downward-facing functional surface that will print on support, a hole's axis horizontal where roundness matters, a snap arm or clip loaded across layers, a sharp inside corner at a stress point, a thin feature on a part that gets screwed.
+- **fit** — a mate with no `FitCheck`; an insertion path with no `SweepCheck`; a part that moves in use with no `Joint`; a gap typed as a bare number instead of a named fit; a clearance on a named fit that does not say so (`Fit:`), or a fit whose `Use` does not match its function; a fit wrong for the function (a rigid press fit anywhere, slip on a part that must not rattle); a `MinGap` looser than the fit it guards.
+- **printability** (parts) — in the declared `Up`: a printed body with no `MinWall` limit and a wall thinner than about two extrusion widths (~0.8 mm for a 0.4 nozzle), a `ThinSpots` entry whose reason does not hold, a floating island, a long unsupported bridge, a downward-facing functional surface that will print on support, a hole's axis horizontal where roundness matters, a snap arm or clip loaded across layers, a sharp inside corner at a stress point, a thin feature on a part that gets screwed.
 - **probe** — a critical parameter with no `ExpectedDim`; a probe that echoes a parameter instead of measuring the solid; a `probe_extent` region that straddles a fillet or a neighbouring feature, so it measures the wrong thing; a tolerance widened to pass.
 - **source** (reproduce mode) — a critical number still `Chosen`; a `Measured` value without its measurement id; a sheet in docs/mech.md that disagrees with part.cs.
 - **geometry** — a literal dimension in a script; an edge selected by index; a frame comment that disagrees with the code; a body built outside the assembly position its references assume.
@@ -37,7 +37,7 @@ You are a read-only fresh-eyes reviewer in a 3dpart-as-code `3dpart-review` swee
 
 No anchor given → skip divergence and coverage.
 
-**Seam shard** (the caller says SEAM): you own the cross-surface contracts — every parameter a script reads exists and every critical one is probed; no literal dimension in a script; mech.md's fits, materials and hardware match part.cs; every mate mech.md names has a clearance or sweep; README's command list matches the tools.
+**Seam shard** (the caller says SEAM): you own the cross-surface contracts — every parameter a script reads exists and every critical one is probed; no literal dimension in a script; mech.md's fits, materials and hardware match part.cs; every mate mech.md names has a clearance or sweep, and every part that moves a joint; README's command list matches the tools.
 
 **Lens shard** (the caller names a lens): run every check, spend your depth on your lens.
 

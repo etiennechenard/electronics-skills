@@ -46,7 +46,8 @@ Ask the user, record the answers in `docs/mech.md`. Pin down, in this order:
 6. **Hardware.** Screws, heat-set inserts, magnets, bearings the design
    uses — each one's datasheet dimensions as `Datasheet` parameters.
 7. **Assembly.** How the pieces go together and in which order: every
-   insertion path becomes a sweep check.
+   insertion path becomes a sweep check. And what moves in use (a hinge, a
+   slider, a knob), how far: each becomes a joint, checked over its travel.
 
 ## Structure
 
@@ -121,7 +122,7 @@ Create the layout (see `project-structure.md`), then:
 | Material and environment | the class and the reason (temperature, UV…) | 0 |
 | Bodies | each printed body, its print orientation and why | 1, 2 |
 | Hardware | screws, inserts, magnets, with datasheet references | 0, 1 |
-| Fits | the named fits' values, and the coupon results that tuned them | 1, 5 |
+| Fits | the named fits' values, and any coupon results that tuned them | 1, 5 |
 | Measurement sheet | reproduce mode: `Model.SheetMarkdown()` pasted after each measuring round | 1 |
 | Assembly | the order, insertion paths, what to check on the first print | 4, 6 |
 

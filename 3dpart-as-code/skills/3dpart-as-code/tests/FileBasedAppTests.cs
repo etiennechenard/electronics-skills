@@ -76,11 +76,15 @@ public class FileBasedAppTests : IDisposable
         (rc, o, e) = await Tool(mech, "check");
         Assert.True(rc == 0, $"check: {o}{e}");
         Assert.Contains("DIM PROBLEMS: 0", o);
+        Assert.Contains("bracket: thinnest wall 4 mm at (", o);
         Assert.Contains("MESH PROBLEMS: 0", o);
 
         (rc, o, e) = await Tool(mech, "fit");
         Assert.True(rc == 0, $"fit: {o}{e}");
         Assert.Contains("clearance pin/bracket: gap 0.200 mm", o);
+        Assert.Contains("sweep pin vs bracket: proven", o);
+        Assert.Contains("joint pin-turn, pin vs bracket: proven", o);
+        Assert.Contains("fit slip, pin in bracket: drawn 0.20, both printed: tight 0.00, usual 0.10, loose 0.30: OK", o);
         Assert.Contains("FIT PROBLEMS: 0", o);
 
         (rc, o, e) = await Tool(mech, "render");
@@ -131,13 +135,15 @@ public class FileBasedAppTests : IDisposable
         Assert.Equal(1, rc);
         Assert.Contains("STALE PROBLEMS", o);
 
-        // a dimension the geometry does not honour, and a fit too tight to hold
+        // a dimension the geometry does not honour, a wall under its limit,
+        // and a fit too tight to hold
         var part = Path.Combine(mech, "tools", "part.cs");
         var src = File.ReadAllText(part);
         src = src.Replace("ExpectedDim.Of(P(ps, \"base.t\"), \"bracket.base.t\", 0.01)",
                           "new(\"bracket.base.t\", 4.5, 0.01)")
-                 .Replace("Clearances = [new(\"pin\", \"bracket\", slip.Gap * 0.75, \"radial slip gap\")]",
-                          "Clearances = [new(\"pin\", \"bracket\", 0.3, \"radial slip gap\")]");
+                 .Replace("Clearances = [new(\"pin\", \"bracket\", slip.Gap * 0.75, \"radial slip gap\", Fit: \"slip\")]",
+                          "Clearances = [new(\"pin\", \"bracket\", 0.3, \"radial slip gap\")]")
+                 .Replace("MinWall: 1.2", "MinWall: 4.2");
         File.WriteAllText(part, src);
         (rc, o, e) = await Tool(mech, "build");
         Assert.True(rc == 0, $"build: {o}{e}");
@@ -145,6 +151,8 @@ public class FileBasedAppTests : IDisposable
         Assert.Equal(1, rc);
         Assert.Contains("bracket.base.t: 4 mm, expected 4.5", o);
         Assert.Contains("DIM PROBLEMS: 1", o);
+        Assert.Contains("bracket: wall 4 mm at (", o);
+        Assert.Contains("MESH PROBLEMS: 1", o);
         (rc, o, _) = await Tool(mech, "fit");
         Assert.Equal(1, rc);
         Assert.Contains("clearance pin/bracket: gap 0.2 mm, needs >= 0.3", o);

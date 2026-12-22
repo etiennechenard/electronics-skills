@@ -1,6 +1,7 @@
-// The FIT gate: pac.py measures every declared clearance and insertion
-// sweep on the built STEPs (build/fit.json); each must show no overlap and
-// at least its gap. Refuses to judge a stale build.
+// The FIT gate: pac.py measures every declared clearance, insertion sweep
+// and joint on the built STEPs (build/fit.json); each must show no overlap
+// and at least its gap. Each clearance that names its fit is also judged on
+// a tight, a usual and a loose printer. Refuses to judge a stale build.
 //
 //   dotnet run mech/tools/fit.cs [-- --mech <dir>]
 
@@ -26,13 +27,13 @@ if (stale.Count > 0)
     Console.WriteLine("run build.cs first");
     return 1;
 }
-if (m.Clearances.Count == 0 && m.Sweeps.Count == 0)
+if (!m.HasFitChecks)
 {
     // an empty report all the same: make.cs's fit stage declares it as
     // its output, and a missing one would keep the stage stale
     Directory.CreateDirectory(l.Build);
-    File.WriteAllText(l.FitReport, "{\"clearances\": [], \"sweeps\": []}\n");
-    Console.WriteLine($"{m.Name}: no clearances or sweeps declared");
+    File.WriteAllText(l.FitReport, "{\"clearances\": [], \"sweeps\": [], \"joints\": []}\n");
+    Console.WriteLine($"{m.Name}: no clearances, sweeps or joints declared");
     return Gates.Report("FIT", []);
 }
 try
@@ -50,4 +51,8 @@ catch (Exception e) when (e is InvalidOperationException or FileNotFoundExceptio
     Console.WriteLine(e.Message);
     return Gates.Report("FIT", ["no Python environment"]) > 0 ? 1 : 0;
 }
+var printed = new List<string>();
+Gates.PrintedFits(m, printed);
+foreach (var line in printed)
+    Console.WriteLine(line);
 return Gates.Report("FIT", Gates.Fit(m, l)) > 0 ? 1 : 0;

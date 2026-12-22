@@ -42,13 +42,14 @@ new Param("hole.d", pinD.Value + 2 * slip.Gap, Source: Source.Derived, Tol: 0.05
 
 ## Fits
 
-Press 0.05, snug 0.10, slip 0.20, loose 0.35 mm, gap per side, are FDM
-starting points. Declare them in `part.cs` as `Fits = [...]` with one
-literal gap per `new("slip", 0.20, "note")` (the example does) so they can
-be tuned from the parameter sheet. Every mating pair uses a named fit, never a bare
-gap. Once a coupon is printed (step 5), put the tuned values in and record
-the coupon result in `docs/mech.md`. Add project fits by name
-(`new Fit("insert", ...)`).
+Four named fits, gap per side: `snug` 0.15, `slip` 0.20, `loose` 0.35,
+`together` 0.40 mm. They are chosen to work on an untuned FDM printer;
+`fits.md` says how to choose one, and why there is no press fit. Declare
+them in `part.cs` as `Fits = [...]` with one literal gap per
+`new("slip", 0.20, "note", FitUse.Slide)` (the example does) so they can
+be tuned from the parameter sheet. Every mating pair uses a named fit,
+never a bare gap. Add project fits by name (`new Fit("groove", 0.20,
+"...", FitUse.Slide)`): the `Use` is what lets the FIT gate judge it.
 
 ## Bodies
 
@@ -65,6 +66,13 @@ new Body("lid", "parts/case.py", Up: "-Z", Note: "printed upside down: the top f
 - **Kind**: `Part` (printed), `Coupon` (a printed test slice, step 5),
   `Reference` (a mating board, a bought part, a keep-out volume — fit-checked,
   never printed).
+- **MinWall** (mm) and **MaxOverhang** (mm², the largest single one): this
+  body's limits, gated by check.cs (step 3). Unset, they are only
+  reported. Set MinWall from the start (1.2 is three lines of a 0.4 mm
+  nozzle); set MaxOverhang after reading the first report. A wall thin on
+  purpose goes in the model's `ThinSpots`: `new("lid", lo, hi, "why")`,
+  `lo` and `hi` being the (x, y, z) corners, in assembly coordinates, of a
+  box around both faces of that wall.
 - **Color** (`"#c0c0c8"`): the body's colour in the renders; unset, the
   palette picks one. Give bought parts a recognisable colour (a switch
   silver, a battery black).
@@ -115,14 +123,20 @@ parameter. Every critical parameter gets one; so do the overall sizes
 here is the geometry's (0.01 mm for exact CAD): the print tolerance lives
 in the parameter and the fits.
 
-## Clearances and sweeps
+## Clearances, sweeps and joints
 
 - `new FitCheck("pin", "bracket", minGap)` — in assembly position, no
-  overlap and at least minGap between the two.
+  overlap and at least minGap between the two. Add `Fit: "slip"` when the
+  pair uses a named fit: the gate then also judges it on a tight, a usual
+  and a loose printer (`fits.md`).
 - `new SweepCheck("board", (0, 120, 0), ["case-left", "case-right"], minGap)`
   — the body travels from its position offset by `From` to its assembly
   position, staying minGap clear of every `Against` body. One per insertion
   path from the interrogation.
+- `new Joint("hinge", JointKind.Turn, ["lid"], axis, at, 0, 110, ["box"], minGap)`
+  — a part that moves in use: the bodies turn (degrees, right-hand about
+  `axis` through `at`) or slide (mm along `axis`) over the whole range, 0
+  being the assembly position. One per hinge, slider, knob or latch.
 
 ## Annotations
 
@@ -147,6 +161,10 @@ tune; a parameter with none shows no `#`.
   The `Boards` the model declares are added to the build's own record
   without listing them; make.cs still needs every board file in the build
   stage's `Inputs` in `mech/tools/stages.cs` (`pcb-bridge.md`).
+- `Estimate = new(ShellMm: 1.2, Infill: 0.2, DensityGcm3: 1.27)` — the
+  print settings check.cs estimates each body's filament with. Optional,
+  an estimate only: the slicer decides.
+- `Printer` — the printer errors the fits are judged with (`fits.md`).
 - `Tolerance` / `AngularTolerance` — STL chord error (default 0.01 mm) and
   angle (0.1 rad). Coarser for very large parts if the STL gets huge.
 

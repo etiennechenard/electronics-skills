@@ -26,6 +26,35 @@ public static class TestMeshes
         ];
     }
 
+    /// The outline (x, z), counter-clockwise seen from the front (-y),
+    /// extruded along y from 0 to depth. Its first point must see every other.
+    public static List<Tri> Prism(double depth, params (double X, double Z)[] outline)
+    {
+        V3 P(int i, double y) => new(outline[i % outline.Length].X, y, outline[i % outline.Length].Z);
+        var tris = new List<Tri>();
+        for (var i = 1; i + 1 < outline.Length; i++)
+            tris.AddRange([new(P(0, 0), P(i, 0), P(i + 1, 0)), new(P(0, depth), P(i + 1, depth), P(i, depth))]);
+        for (var i = 0; i < outline.Length; i++)
+            tris.AddRange(Quad(P(i, 0), P(i, depth), P(i + 1, depth), P(i + 1, 0)));
+        return tris;
+    }
+
+    /// An upright tube, `n` facets round.
+    public static List<Tri> Tube(double outerR, double innerR, double h, int n)
+    {
+        V3 P(double r, int i, double z) => new(r * Math.Cos(2 * Math.PI * i / n), r * Math.Sin(2 * Math.PI * i / n), z);
+        var tris = new List<Tri>();
+        for (var i = 0; i < n; i++)
+            tris.AddRange(
+            [
+                .. Quad(P(outerR, i, 0), P(outerR, i + 1, 0), P(outerR, i + 1, h), P(outerR, i, h)),
+                .. Quad(P(innerR, i, 0), P(innerR, i, h), P(innerR, i + 1, h), P(innerR, i + 1, 0)),
+                .. Quad(P(innerR, i, h), P(outerR, i, h), P(outerR, i + 1, h), P(innerR, i + 1, h)),
+                .. Quad(P(innerR, i, 0), P(innerR, i + 1, 0), P(outerR, i + 1, 0), P(outerR, i, 0)),
+            ]);
+        return tris;
+    }
+
     /// The worked example's part.cs text: tests/example/part.cs in a
     /// project (where the project's own part.cs has replaced the template),
     /// else templates/part.cs in the plugin.

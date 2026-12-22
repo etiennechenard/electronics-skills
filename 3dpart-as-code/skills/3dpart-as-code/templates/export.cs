@@ -10,6 +10,7 @@
 #:sdk Microsoft.NET.Sdk
 #:property TargetFramework=net10.0
 #:property NoWarn=CA2266
+#:property Optimize=true
 #:package ClosedXML@0.105.1
 #:package Microsoft.CodeAnalysis.CSharp@5.9.0
 #:include partmodel.cs
@@ -32,7 +33,7 @@ using PartModel;
 
 var l = Layout.Here(args);
 var m = PartDesign.Model;
-var fitted = m.Clearances.Count > 0 || m.Sweeps.Count > 0;
+var fitted = m.HasFitChecks;
 var renders = Directory.Exists(l.Renders) ? Directory.GetFiles(l.Renders, "*.png") : [];
 var problems = new List<string>(Gates.Stale(m, l, Gates.BuildOutputs(m, l)
     .Concat(fitted ? [l.FitReport] : [])

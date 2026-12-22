@@ -7,7 +7,7 @@ A **reviewer budget** — a fixed total of cheap read-only reviewer agents — c
 - **authored** — files written directly: `docs/` (`mech.md` first), `README.md`, `AGENTS.md`, `mech/tools/*.cs` (`part.cs`, the libraries, the entry tools, tests), `mech/tools/pac.py`, `mech/parts/*.py`, `mech/requirements.txt`. Reviewed **as a diff**.
 - **parts** — generated artifacts, per printed body (one indivisible unit): its `mech/build/renders/<body>-*.png` and its lines in `build/probe-*.json`, plus the shared `assembly-*.png` renders and `build/fit.json`. Reviewed **as files** — images read visually, JSON read for the numbers. Never the STL or STEP bytes.
 
-The gates (`BUILD`, `DIM`, `MESH`, `FIT` at 0, tool tests) are the floor; the sweep spends reviewers on what they cannot see. **A condition a gate checks and passes is not a finding; a check the gates LACK is** — a mate with no clearance check, a critical number with no probe, an insertion path with no sweep.
+The gates (`BUILD`, `DIM`, `MESH`, `FIT` at 0, tool tests) are the floor; the sweep spends reviewers on what they cannot see. **A condition a gate checks and passes is not a finding; a check the gates LACK is** — a mate with no clearance check, a critical number with no probe, an insertion path with no sweep, a moving part with no joint.
 
 ## Step 1 — Scope
 
@@ -31,7 +31,7 @@ The gates (`BUILD`, `DIM`, `MESH`, `FIT` at 0, tool tests) are the floor; the sw
 |---|---|---|---|---|---|---|---|---|
 | Budget | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 
-At most **6 at once**; waves of ≤ 6, remainder last. Shard units: whole authored files (part.cs with the scripts it feeds; docs with docs) and each changed printed body (its renders and probes). When units cover the wave and K > 1, the last shard is the **seam shard**: part.cs ↔ scripts (every parameter used, no literal dimension in a script — probe-window pads aside), part.cs ↔ docs/mech.md (fits, materials, hardware, sheet), every mate in docs ↔ a clearance or sweep in part.cs, README's commands ↔ the tools. Fewer units than reviewers → units overlap, each reviewer given a lens (**dimensions and datasheets** / **printability and strength** / **renders and assembly** / **docs consistency**); the seam role lapses.
+At most **6 at once**; waves of ≤ 6, remainder last. Shard units: whole authored files (part.cs with the scripts it feeds; docs with docs) and each changed printed body (its renders and probes). When units cover the wave and K > 1, the last shard is the **seam shard**: part.cs ↔ scripts (every parameter used, no literal dimension in a script — probe-window pads aside), part.cs ↔ docs/mech.md (fits, materials, hardware, sheet), every mate in docs ↔ a clearance or sweep in part.cs, every moving part ↔ a joint, README's commands ↔ the tools. Fewer units than reviewers → units overlap, each reviewer given a lens (**dimensions and datasheets** / **printability and strength** / **renders and assembly** / **docs consistency**); the seam role lapses.
 
 Announce one line before spawning: budget, wave cut, anchor, reviewer identity, scratch directory.
 
