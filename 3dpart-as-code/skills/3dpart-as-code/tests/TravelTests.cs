@@ -43,7 +43,7 @@ public class TravelTests : IDisposable
     {
         if (Environment.GetEnvironmentVariable("PAC_PYTHON") is not { Length: > 0 } python)
             return;
-        var pac = FindPac();
+        var pac = FindTool("pac.py");
         var m = new Model
         {
             Name = "motions",
@@ -110,13 +110,13 @@ public class TravelTests : IDisposable
         Assert.Contains("joint swing-far, lid vs far: proven", stdout);
     }
 
-    /// pac.py in the plugin (templates/) or in a project (mech/tools/).
-    static string FindPac()
+    /// A Python tool in the plugin (templates/) or in a project (mech/tools/).
+    internal static string FindTool(string name)
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
-            foreach (var rel in new[] { Path.Combine("templates", "pac.py"), "pac.py" })
+            foreach (var rel in new[] { Path.Combine("templates", name), name })
                 if (File.Exists(Path.Combine(d.FullName, rel)))
                     return Path.Combine(d.FullName, rel);
-        throw new FileNotFoundException($"no pac.py above {AppContext.BaseDirectory}");
+        throw new FileNotFoundException($"no {name} above {AppContext.BaseDirectory}");
     }
 }
