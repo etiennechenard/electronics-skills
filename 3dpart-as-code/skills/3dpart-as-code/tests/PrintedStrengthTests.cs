@@ -103,7 +103,7 @@ public class PrintedStrengthTests(ITestOutputHelper log) : IDisposable
             var line = $"{r.Name,-18} promised {promised,6:0.0}, broke at {run.Broke.Min():0.0}..{run.Broke.Max():0.0}: {share:0.00} of the mean, "
                 + $"{promised / run.Broke.Min():0.00} of the weakest ({r.Seconds:0} s, at {r.Peak.At}{(r.Peak.Settled ? "" : ", NOT SETTLED")})";
             log.WriteLine(line);
-            if (!r.Peak.Settled || share < 0.4 || promised > 1.05 * run.Broke.Min())
+            if (!r.Peak.Settled || share is < 0.6 or > 0.9 || promised > 1.05 * run.Broke.Min())
                 wrong.Add(line);
         }
         Assert.True(wrong.Count == 0, string.Join("\n", wrong));

@@ -13,6 +13,8 @@
 // Needs partmodel.cs and mech.cs.
 
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Mech;
@@ -52,15 +54,6 @@ public sealed record Printed((double X, double Y, double Z) Up, double Wall, dou
     /// a lattice whose struts are pulled and pressed, not bent (Gibson and Ashby).
     public double Strut => Math.Min(1, 3 * Core / Math.Clamp(Infill, 0.01, 1));
 }
-
-/// A face that is held: a point on it, or in a hole for its wall, and the
-/// directions it cannot move in.
-public sealed record Hold((double X, double Y, double Z) At, string Axes = "xyz");
-
-/// A load on a face; exactly one of Newtons (a total, spread evenly),
-/// Pressure (MPa, into the face) and Torque (N mm about the face's centre).
-public sealed record Push((double X, double Y, double Z) At, (double X, double Y, double Z)? Newtons = null,
-    double? Pressure = null, (double X, double Y, double Z)? Torque = null);
 
 /// One part under one load, and its limits: how many times the load it must
 /// bear before the material gives (MinFactor) or it bows sideways
@@ -103,7 +96,7 @@ public sealed record Case(string Name, string Step, Material Material, Hold[] Ho
                 if (p.Newtons is { } n) j["newtons"] = P(n);
                 if (p.Pressure is { } mpa) j["pressure"] = mpa;
                 if (p.Torque is { } t) j["torque"] = P(t);
-                return j.Count == 2 ? j : throw new InvalidOperationException(
+                return p.HasOneLoad ? j : throw new InvalidOperationException(
                     $"case '{Name}': a push needs exactly one of Newtons, Pressure and Torque");
             })]),
             ["buckling_to"] = BucklingTo, ["limits"] = limits,
@@ -157,7 +150,10 @@ public sealed record Result(string Name, Figure Peak, Figure Move, Figure Buckli
             ? $"buckles at {F(v, "0.00")} times the load, under {F(c.MinBuckling)}"
             : Peak.Settled && Factor(c) >= c.MinFactor && Together(c) < c.MinFactor
                 ? $"stress and bowing together: gives way at {F(Together(c), "0.00")} times the load, under {F(c.MinFactor)}" : null);
-        if (c.MaxMove is not null)
+        if (c.MaxMove is { } most && !Move.Settled && Move.Value > most)
+            // a mesh is stiffer than the part: a finer one only adds to this
+            weak.Add($"moves {F(Move.Value, "0.00")} mm or more, over {F(most)}, at {Move.At}");
+        else if (c.MaxMove is not null)
             Check(Move, $"the movement at {Move.At}", v => v > c.MaxMove
             ? $"moves {F(v, "0.00")} mm, over {F(c.MaxMove.Value)}, at {Move.At}" : null);
         return weak.Count > 0 ? (Verdict.Weak, weak) : open.Count > 0 ? (Verdict.Unsettled, open) : (Verdict.Holds, []);
@@ -165,8 +161,10 @@ public sealed record Result(string Name, Figure Peak, Figure Move, Figure Buckli
 
     static string F(double v, string format = "0.###") => v.ToString(format, CultureInfo.InvariantCulture);
 
-    internal static Result Of(JsonElement e)
+    internal static Result Of(JsonObject found)
     {
+        using var doc = JsonDocument.Parse(found.ToJsonString());
+        var e = doc.RootElement;
         var settled = e.GetProperty("settled");
         Figure Fig(string key)
         {
@@ -188,7 +186,12 @@ public static class Solver
     /// its own process: one that brings the mesher down starts again with a
     /// finer mesh and takes nothing with it. Throws with the solver's own
     /// words when a case cannot be set up.
-    public static List<Result> Run(string python, string solver, string folder, string name, IReadOnlyList<Case> cases)
+    public static List<Result> Run(string python, string solver, string folder, string name, IReadOnlyList<Case> cases) =>
+        [.. Each(python, solver, folder, name, cases).Select(r => Result.Of(r.Found ?? throw new InvalidOperationException(r.Error)))];
+
+    /// Run, but a case that cannot be set up says so in its own place, and
+    /// what was found is still the solver's JSON (Result.Of reads it).
+    public static (JsonObject? Found, string Error)[] Each(string python, string solver, string folder, string name, IReadOnlyList<Case> cases)
     {
         // two at a time; with exactly two threads NGSolve 6.2.2608 crawls
         // (Windows: a one second case took over 15), so then each gets one
@@ -196,21 +199,18 @@ public static class Solver
         var threads = Math.Max(1, Environment.ProcessorCount / Math.Min(atOnce, Math.Max(1, cases.Count)));
         if (threads == 2)
             threads = 1;
-        var results = new Result[cases.Count];
-        try
+        var results = new (JsonObject?, string)[cases.Count];
+        Parallel.For(0, cases.Count, new() { MaxDegreeOfParallelism = atOnce }, i =>
         {
-            Parallel.For(0, cases.Count, new() { MaxDegreeOfParallelism = atOnce }, i => results[i] = One(python, solver, folder, $"{name}-{i + 1}", cases[i], threads));
-        }
-        catch (AggregateException e)
-        {
-            throw e.InnerExceptions[0];
-        }
-        return [.. results];
+            try { results[i] = (One(python, solver, folder, $"{name}-{i + 1}", cases[i], threads), ""); }
+            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException or JsonException) { results[i] = (null, e.Message); }
+        });
+        return results;
     }
 
     const int NoMesh = 3;
 
-    static Result One(string python, string solver, string folder, string stem, Case c, int threads)
+    static JsonObject One(string python, string solver, string folder, string stem, Case c, int threads)
     {
         var ask = Path.Combine(folder, stem + "-case.json");
         var answer = Path.Combine(folder, stem + "-result.json");
@@ -223,9 +223,135 @@ public static class Solver
             if (run.Rc == NoMesh || run.Stderr.Contains("Timeout (") || (run.Rc is < 0 or >= 128 && !run.Stderr.Contains("Traceback")))
                 continue;
             Python.Check(run, $"the strength solver on '{c.Name}'");
-            using var doc = JsonDocument.Parse(File.ReadAllText(answer));
-            return Result.Of(doc.RootElement.GetProperty("cases")[0]);
+            return JsonNode.Parse(File.ReadAllText(answer))!["cases"]![0]!.DeepClone().AsObject();
         }
         throw new InvalidOperationException($"case '{c.Name}': {c.Step} cannot be meshed within a minute, not even finely; look for slivers and faces that almost touch");
+    }
+}
+
+/// The STRENGTH gate: the model's loads solved into build/strength.json, and
+/// that report judged. A case is known by its Key, so one whose body, load and
+/// solver are what they were is not solved again, and a report that is about
+/// anything else is not trusted.
+public static class Strength
+{
+    /// What every report must say.
+    public const string Estimate =
+        "An estimate, not a test: 24 kinds of published PLA bars bore 1.1 to 1.6 times what it promised; PETG, loads that last"
+        + " and bowing of infilled parts were never compared. Left out: impact, heat, vibration, repeated loads, screws, glue, friction, parts pushing on each other, the part's own weight.";
+
+    public static Case Of(Model m, LoadCase c)
+    {
+        var body = m.B(c.Body);
+        var up = Board.Axis(body.Up);
+        var e = m.Estimate!;
+        return new(c.Name, $"../{c.Body}.step", Material.Of(c.Filament ?? m.Filament!, c.Lasting), c.Hold, c.Push,
+            new((up.X, up.Y, up.Z), e.ShellMm, e.ShellMm, e.Infill), c.MinFactor, c.MinBuckling, c.MaxMove);
+    }
+
+    /// Everything the figures depend on, as one hash: the case, the solid (its
+    /// STEP without the clock) and the solver.
+    static string Key(Layout l, Case c)
+    {
+        var all = string.Join("\n", c.ToJson().ToJsonString(), Deliverables.StepCanonical(File.ReadAllText(Path.Combine(Folder(l), c.Step))),
+            File.ReadAllText(l.PacFea), File.Exists(l.FeaRequirements) ? File.ReadAllText(l.FeaRequirements) : "");
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(all)));
+    }
+
+    static string Folder(Layout l) => Path.Combine(l.Build, "strength");
+
+    /// name -> its entry (key, found) in a report; empty if there is none to read.
+    static Dictionary<string, JsonObject> Load(string path)
+    {
+        try
+        {
+            return File.Exists(path) && JsonNode.Parse(File.ReadAllText(path))?["loads"] is JsonArray a
+                ? a.OfType<JsonObject>().ToDictionary(e => (string)e["name"]!) : [];
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or ArgumentException)
+        {
+            return [];
+        }
+    }
+
+    /// Solve what is not known yet and write the report. `python` is asked for
+    /// only then: it may have to be installed first. Returns the cases that
+    /// could not be solved.
+    public static List<string> Solve(Model m, Layout l, Func<string> python, Action<string> say)
+    {
+        Directory.CreateDirectory(Folder(l));
+        // build.cs empties build/, so what was solved is also kept outside it
+        var known = Load(l.StrengthKept);
+        var cases = m.Loads.Select(c => Of(m, c)).ToList();
+        var keys = cases.Select(c => Key(l, c)).ToList();
+        var todo = Enumerable.Range(0, cases.Count).Where(i => !(known.TryGetValue(cases[i].Name, out var e) && (string?)e["key"] == keys[i])).ToList();
+        List<string> bad = [];
+        if (todo.Count > 0)
+        {
+            var exe = python();
+            say($"solving {string.Join(", ", todo.Select(i => cases[i].Name))}: up to a minute or two each");
+            var found = Solver.Each(exe, l.PacFea, Folder(l), "load", [.. todo.Select(i => cases[i])]);
+            foreach (var (i, (result, error)) in todo.Zip(found))
+            {
+                known.Remove(cases[i].Name);
+                if (result is null)
+                    bad.Add(error.Trim());
+                else
+                    known[cases[i].Name] = new JsonObject { ["name"] = cases[i].Name, ["key"] = keys[i], ["found"] = result };
+            }
+        }
+        var report = new JsonObject { ["loads"] = new JsonArray([.. cases.Where(c => known.ContainsKey(c.Name)).Select(c => (JsonNode)known[c.Name].DeepClone())]) }
+            .ToJsonString(new() { WriteIndented = true });
+        foreach (var path in new[] { l.StrengthReport, l.StrengthKept })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, report);
+        }
+        return bad;
+    }
+
+    /// The report against the model's loads. `lines` gets what was found, the
+    /// faces that were held and pushed first: the wrong ones are the likeliest
+    /// mistake, and nothing but reading them finds it.
+    public static List<string> Check(Model m, Layout l, List<string>? lines = null)
+    {
+        List<string> bad = [];
+        var known = Load(l.StrengthReport);
+        foreach (var load in m.Loads)
+        {
+            var c = Of(m, load);
+            if (!File.Exists(Path.Combine(Folder(l), c.Step)) || !known.TryGetValue(c.Name, out var e) || (string?)e["key"] != Key(l, c))
+            {
+                bad.Add($"{c.Name}: not solved for this build (run strength.cs)");
+                continue;
+            }
+            var found = e["found"]!.AsObject();
+            var r = Result.Of(found);
+            var (verdict, why) = r.Judge(c);
+            var allowed = false;
+            if (verdict == Verdict.Unsettled && load.AllowUnsettled)
+            {
+                // as if they had settled where they are
+                var (then, missed) = (r with { Peak = r.Peak with { Settled = true }, Move = r.Move with { Settled = true }, Buckling = r.Buckling with { Settled = true } }).Judge(c);
+                (allowed, why) = (then == Verdict.Holds, [.. why, .. missed]);
+            }
+            var word = allowed ? "holds, not settled (allowed)" : verdict.ToString().ToLowerInvariant();
+            lines?.Add($"load {c.Name} on {load.Body}, {(load.Filament ?? m.Filament!).Name}{(load.Lasting ? ", for weeks" : "")}: {word}");
+            foreach (var how in new[] { "held", "pushed" })
+                foreach (var face in found[how]!.AsArray())
+                    lines?.Add($"  {how}: {F(face!["area"]!)} mm2, {P(face["lo"]!)} to {P(face["hi"]!)}");
+            static string Open(Figure f) => f.Settled ? "" : ", not settled";
+            lines?.Add($"  bears {r.Factor(c).ToString("0.00", CultureInfo.InvariantCulture)} x the load, needs {F(c.MinFactor)}{Open(r.Peak)}; most stress at {r.Peak.At}");
+            lines?.Add($"  bows at {(double.IsInfinity(r.Buckling.Value) ? "over " + F(c.BucklingTo) : F(r.Buckling.Value))} x the load, needs {F(c.MinBuckling)}{Open(r.Buckling)}");
+            lines?.Add($"  moves about {F(r.Move.Value)} mm{(c.MaxMove is { } most ? $", at most {F(most)}" : "")}{Open(r.Move)}, at {r.Move.At}");
+            if (allowed)
+                lines?.AddRange(why.Select(w => $"  warning: {w}"));
+            else
+                bad.AddRange(why.Select(w => $"{c.Name}: {w}"));
+        }
+        return bad;
+
+        static string F(object v) => Convert.ToDouble(v is JsonNode n ? n.GetValue<double>() : v) is var d && Math.Abs(d) < 0.005 ? "0" : d.ToString("0.##", CultureInfo.InvariantCulture);
+        static string P(JsonNode p) => "(" + string.Join(", ", p.AsArray().Select(x => F(x!))) + ")";
     }
 }

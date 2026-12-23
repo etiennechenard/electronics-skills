@@ -129,6 +129,53 @@ public class ModelTests : IDisposable
     }
 
     [Fact]
+    public void AnInstallThatWasStopped_isNotReady()
+    {
+        var venv = Path.Combine(Path.GetTempPath(), "part3dascode-venv-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            foreach (var python in new[] { Path.Combine(venv, "Scripts", "python.exe"), Path.Combine(venv, "bin", "python") })
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(python)!);
+                File.WriteAllText(python, "");
+            }
+            Assert.True(Mech.Python.Ready(venv));
+            File.WriteAllText(Path.Combine(venv, Mech.Python.Unfinished), "");
+            Assert.False(Mech.Python.Ready(venv));
+        }
+        finally { Directory.Delete(venv, recursive: true); }
+    }
+
+    [Fact]
+    public void Validate_checksLoads()
+    {
+        Hold[] hold = [new((0, 0, 0))];
+        Push[] push = [new((1, 0, 0), Pressure: 1)];
+        static Model Of(PrintEstimate? estimate, Filament? filament, params LoadCase[] loads) => new()
+        {
+            Name = "t",
+            Envelope = new(100, 100, 100),
+            Estimate = estimate,
+            Filament = filament,
+            Bodies = [new("a", "s.py"), new("r", "s.py", Kind: BodyKind.Reference)],
+            Loads = loads,
+        };
+        Assert.Empty(Of(new(1, 0.2, 1.2), Filaments.Pla, new LoadCase("good", "a", hold, push, "why")).Validate());
+        var bad = Of(null, null,
+            new("one", "zz", [new((0, 0, 0), "xq")], [new((1, 0, 0))], " ", MinFactor: 0.5, MaxMove: 0),
+            new("one", "r", [], [], "why", Filament: Filaments.Pla with { Layers = 0 }),
+            new("b/c", "a", hold, [new((1, 0, 0), Newtons: (0, 0, 0))], "why", Filament: Filaments.Pla)).Validate();
+        foreach (var expected in new[]
+        {
+            "load 'one' defined 2 times", "loads need an Estimate", "no body 'zz'", "'r' is not printed", "no reason given", "hold axes 'xq'",
+            "exactly one of Newtons", "must be at least 1", "MaxMove must be positive", "no filament", "nothing holds the part",
+            "nothing pushes on the part", "filament 'PLA': the strengths", "load 'b/c': names", "a push of 0 loads nothing",
+        })
+            Assert.Contains(bad, p => p.Contains(expected));
+        Assert.Equal(15, bad.Count);
+    }
+
+    [Fact]
     public void DefaultFits_passTheirOwnRules()
     {
         // each default, between two printed parts, holds on a usual printer

@@ -7,8 +7,8 @@ using static Part3dAsCode.Tests.TestMeshes;
 namespace Part3dAsCode.Tests;
 
 /// The verdicts on figures made up here, then the solver against textbook
-/// answers. The second part needs PAC_FEA_PYTHON: an environment with
-/// requirements-fea.txt.
+/// answers. Those need PAC_FEA_PYTHON, an environment with
+/// requirements-fea.txt; the stand-in solvers run on PAC_PYTHON too.
 public class StrengthTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "part3dascode-strength-" + Guid.NewGuid().ToString("N")[..8]);
@@ -17,6 +17,8 @@ public class StrengthTests : IDisposable
     {
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
     }
+
+    static string? AnyPython => new[] { "PAC_FEA_PYTHON", "PAC_PYTHON" }.Select(Environment.GetEnvironmentVariable).FirstOrDefault(p => !string.IsNullOrEmpty(p));
 
     const double E = 3000, Nu = 0.3, G = E / 2 / (1 + Nu);
     static readonly Material Plastic = new(E, Nu, 50);
@@ -53,6 +55,8 @@ public class StrengthTests : IDisposable
         Is(Verdict.Unsettled, Measured(peakSettled: false), "the stress at (1, 2, 3) has not settled");
         Is(Verdict.Unsettled, Measured(moveSettled: false), "the movement at (7, 8, 9) has not settled");
         Is(Verdict.Unsettled, Measured(bucklingSettled: false), "the buckling factor has not settled");
+        // finer meshes only move more
+        Is(Verdict.Weak, Measured(move: 0.6, moveSettled: false), "moves 0.60 mm or more, over 0.5");
         // a miss that settled is a miss, whatever the open figure would say
         Is(Verdict.Weak, Measured(buckling: 2.5, peakSettled: false), "buckles");
         // a stubby part gives way by stress and bowing at once: x2.5 and x4 make x2.11, x2.2 and x4 only x1.9
@@ -117,7 +121,7 @@ public class StrengthTests : IDisposable
     [Fact]
     public void AMesherThatFails_isTriedFiner_butAnErrorIsNot()
     {
-        if (Environment.GetEnvironmentVariable("PAC_FEA_PYTHON") is not { Length: > 0 } python)
+        if (AnyPython is not { } python)
             return;
         var fake = Temp(_dir, "fake.py", Fake);
         List<Result> Solve(params string[] steps) => Solver.Run(python, fake, _dir, "fake", [.. steps.Select(s => Limits with { Name = s, Step = s })]);
@@ -129,13 +133,101 @@ public class StrengthTests : IDisposable
         Assert.Contains("ValueError: a mistake at 1", Assert.Throws<InvalidOperationException>(() => Solve("error-9")).Message);
     }
 
+    /// A solver whose answer is in the case's name.
+    const string Answers = """
+        import json, sys
+        case = json.load(open(sys.argv[2]))["cases"][0]
+        name = case["name"]
+        if name == "broken":
+            sys.exit("pac_fea: no face near it")
+        if name == "garbled":
+            open(sys.argv[4], "w").write("{")
+            sys.exit()
+        face = {"area": 12.5, "lo": [0, 0, 0], "hi": [1, 2, 3.25]}
+        json.dump({"cases": [{"name": name, "peak": 99 if name == "weak" else 1, "peak_at": [1, 2, 3], "move": 0.1, "move_at": [4, 5, 6],
+            "buckling": None, "seconds": 1, "held": [face], "pushed": [face],
+            "settled": {"peak": name != "open", "move": True, "buckling": True}}]}, open(sys.argv[4], "w"))
+        """;
+
+    [Fact]
+    public void TheGate_solvesWhatItDoesNotKnow_andTrustsOnlyAReportOfThisBuild()
+    {
+        if (AnyPython is not { } python)
+            return;
+        var l = new Layout(_dir);
+        void Built(string solid)
+        {
+            if (Directory.Exists(l.Build))
+                Directory.Delete(l.Build, recursive: true);
+            Directory.CreateDirectory(l.Build);
+            File.WriteAllText(l.Step("a"), $"ISO-10303-21;\nDATA;\n#1={solid};\nENDSEC;\n");
+        }
+        Directory.CreateDirectory(l.Tools);
+        File.WriteAllText(l.PacFea, Answers);
+        Built("BOX(1)");
+        LoadCase Load(string name) => new(name, "a", [At(0, 0, 0)], [Press(1, 0, 0, 1)], "why");
+        Model Printed(string up, double infill, params LoadCase[] loads) => new()
+        {
+            Name = "t", Envelope = new(100, 100, 100), Estimate = new(1, infill, 1.2), Filament = Filaments.Pla,
+            Bodies = [new("a", "s.py", up)], Loads = loads,
+        };
+        Model With(params LoadCase[] loads) => Printed("+Z", 0.2, loads);
+        List<string> Solve(Model m) => Strength.Solve(m, l, () => python, _ => { });
+        List<string> Known(Model m) => Strength.Solve(m, l, () => throw new InvalidOperationException("solved again"), _ => { });
+
+        var good = With(Load("good"));
+        Assert.Contains("good: not solved for this build", Assert.Single(Strength.Check(good, l)));
+        Assert.Empty(Solve(good));
+        List<string> lines = [];
+        Assert.Empty(Strength.Check(good, l, lines));
+        Assert.Equal("load good on a, PLA: holds", lines[0]);
+        Assert.Contains("  held: 12.5 mm2, (0, 0, 0) to (1, 2, 3.25)", lines);
+        // a build empties build/; the same solid is not solved again
+        Built("BOX(1)");
+        Assert.Single(Strength.Check(good, l));
+        Assert.Empty(Known(good));
+        Assert.Empty(Strength.Check(good, l));
+        // another load, layer direction, infill, solver or solid is
+        foreach (var other in new[]
+        {
+            With(Load("good") with { Push = [Press(1, 0, 0, 2)] }), With(Load("good") with { Lasting = true }),
+            Printed("+X", 0.2, Load("good")), Printed("+Z", 0.3, Load("good")),
+        })
+        {
+            Assert.Contains("not solved", Assert.Single(Strength.Check(other, l)));
+            Assert.Throws<InvalidOperationException>(() => Known(other));
+        }
+        File.AppendAllText(l.PacFea, "\n# edited\n");
+        Assert.Contains("not solved", Assert.Single(Strength.Check(good, l)));
+        Assert.Empty(Solve(good));
+        Built("BOX(2)");
+        Assert.Throws<InvalidOperationException>(() => Known(good));
+
+        // one that cannot be solved takes nothing from the others
+        Assert.Single(Solve(With(Load("garbled"))));
+        var all = With(Load("broken"), Load("weak"), Load("open"), Load("good"));
+        Assert.Contains("no face near it", Assert.Single(Solve(all)));
+        var bad = Strength.Check(all, l);
+        Assert.Equal(3, bad.Count);
+        Assert.Contains("broken: not solved", bad[0]);
+        Assert.Contains("weak: stress factor", bad[1]);
+        Assert.Contains("open: the stress at (1, 2, 3) has not settled", bad[2]);
+        // an open figure can be let through, a miss cannot
+        var let = With(Load("weak") with { AllowUnsettled = true }, Load("open") with { AllowUnsettled = true });
+        lines.Clear();
+        Assert.Contains("weak: stress factor", Assert.Single(Strength.Check(let, l, lines)));
+        Assert.Contains("load open on a, PLA: holds, not settled (allowed)", lines);
+        Assert.Contains(lines, x => x.StartsWith("  warning: the stress"));
+        Assert.Contains(lines, x => x.StartsWith("  bears 40.00 x the load, needs 2, not settled; most stress"));
+    }
+
     [Fact]
     public void AFigureSettles_whenMeshesAgree_orAllStayBesideItsLimits()
     {
         if (Environment.GetEnvironmentVariable("PAC_FEA_PYTHON") is not { Length: > 0 } python)
             return;
         var script = Temp(_dir, "close.py", "import sys\nsys.path.insert(0, sys.argv[1])\nfrom pac_fea import beside, close\nn = float('inf')\n"
-            + "print(close(2.0, n), close(n, 2.0), close(n, n), close(2.0, 2.05), close(2.0, 2.3))\n"
+            + "print(close(2.0, n, .05), close(n, 2.0, .05), close(n, n, .05), close(2.0, 2.05, .05), close(2.0, 2.3, .05))\n"
             + "print(beside([1, 2], (3, 6)), beside([7, n], (3, 6)), beside([2, 7], (3, 6)), beside([3, 6], (3, 6)))\n");
         var said = Python.Check(Python.Run(python, [script, Path.GetDirectoryName(TravelTests.FindTool("pac_fea.py"))!]), "close");
         Assert.Equal(["False False True True False", "True True False False"], said.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
@@ -165,12 +257,17 @@ public class StrengthTests : IDisposable
         Of("ell", "ell", [At(5, 5, 40)], Force(40, 5, 5, 0, 0, -10)),
     ];
 
+    /// On its bottom face, z = 0, and free to slide on it but for two sides.
+    static Hold[] Resting => [At(0, 5, 5, "x"), At(50, 0, 5, "y"), At(50, 5, 0, "z")];
+
     static readonly (Case Case, string Says)[] Refused =
     [
         (Of("loose", "bar", [At(0, 5, 5, "x")], Force(100, 5, 5, 0, 0, -10)), "free to slide or turn"),
         (Of("edge", "bar", [At(0, 0, 5)], Force(100, 5, 5, 0, 0, -10)), "on an edge between 2 faces"),
         (Of("astray", "bar", [At(0, 90, 5)], Force(100, 5, 5, 0, 0, -10)), "no face near it"),
         (Of("self", "bar", [At(0, 5, 5)], Force(0, 5, 5, 0, 0, -10)), "is on a held face"),
+        (Of("pressed", "bar", Resting, Press(50, 5, 0, 1)), "is on a held face"),
+        (Of("tipped", "bar", Resting, new((50, 5, 0), Torque: (100, 0, 0))), "is on a held face"),
         (Of("nowhere", "bar", [At(0, 5, 5)], Force(100, 5, 5, 0, 0, -10)) with { Read = [(50, 5, 5), (50, 50, 5)] }, "(50, 50, 5) is not in the part"),
     ];
 
@@ -227,5 +324,12 @@ public class StrengthTests : IDisposable
 
         foreach (var (c, says) in Refused)
             Assert.Contains(says, Assert.Throws<InvalidOperationException>(() => Solver.Run(python, solver, _dir, c.Name, [c])).Message);
+
+        // not knowing when it bows is not the same as never
+        var lost = Temp(_dir, "lost.py", $"import sys\nsys.path.insert(0, r'{Path.GetDirectoryName(solver)}')\nimport pac_fea\n"
+            + "def lost(*a, **k):\n    raise pac_fea.ArpackNoConvergence('', [], [])\npac_fea.eigsh = lost\n"
+            + "try:\n    pac_fea.main()\nexcept pac_fea.FeaError as e:\n    sys.exit(f'pac_fea: {e}')\n");
+        Assert.Contains("did not converge", Assert.Throws<InvalidOperationException>(
+            () => Solver.Run(python, lost, _dir, "lost", [Cases.Single(c => c.Name == "pulled")])).Message);
     }
 }

@@ -16,6 +16,7 @@ firmware/.pio/
 
 # 3dpart-as-code (mech/out/ IS committed: it is what gets printed)
 mech/.venv/
+mech/.venv-fea/
 mech/build/
 mech/.stamps/
 mech/params.xlsx

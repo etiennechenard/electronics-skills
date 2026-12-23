@@ -138,6 +138,13 @@ in the parameter and the fits.
   `axis` through `at`) or slide (mm along `axis`) over the whole range, 0
   being the assembly position. One per hinge, slider, knob or latch.
 
+## Loads
+
+`Loads = [...]`: what holds a body, what pushes on it, how hard and for how
+long, with the `Filament` it is printed in. One per way it could fail, from
+the interrogation's loads. `strength.md` has the form, the limits and how far
+the answer can be trusted. A part that bears nothing needs none.
+
 ## Annotations
 
 `Annotations = [...]` says where each parameter sits on a body, in assembly
@@ -162,8 +169,9 @@ tune; a parameter with none shows no `#`.
   without listing them; make.cs still needs every board file in the build
   stage's `Inputs` in `mech/tools/stages.cs` (`pcb-bridge.md`).
 - `Estimate = new(ShellMm: 1.2, Infill: 0.2, DensityGcm3: 1.27)` — the
-  print settings check.cs estimates each body's filament with. Optional,
-  an estimate only: the slicer decides.
+  print settings check.cs estimates each body's filament with. Optional
+  unless there are `Loads`: the strength gate then takes ShellMm and Infill as
+  the least the slicer will print.
 - `Printer` — the printer errors the fits are judged with (`fits.md`).
 - `Tolerance` / `AngularTolerance` — STL chord error (default 0.01 mm) and
   angle (0.1 rad). Coarser for very large parts if the STL gets huge.

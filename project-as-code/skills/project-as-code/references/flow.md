@@ -188,7 +188,8 @@ kickoff whose proof fails stops the run there, reported.
   live tests skip and prove nothing. A `setx` reaches only new sessions:
   for this run, set it in the command, `PAC_PYTHON="$PWD/mech/.venv/Scripts/python.exe" dotnet test mech/tools/tests`
   in Bash, `$env:PAC_PYTHON="$PWD\mech\.venv\Scripts\python.exe"; dotnet test mech/tools/tests`
-  in PowerShell).
+  in PowerShell). When part.cs declares loads, set `PAC_FEA_PYTHON` to
+  `mech/.venv-fea`'s Python the same way, for the strength tests.
 - `dotnet run pcb/tools/make.cs -- --status` (`mech/tools/make.cs` for a
   case alone): `STALE STAGES: 0`.
 

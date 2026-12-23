@@ -77,9 +77,10 @@ public sealed record Body(string Name, string Script, string Up = "+Z", BodyKind
 /// Lo..Hi (assembly coordinates) around both faces of it, and the reason.
 public sealed record ThinOk(string Body, (double X, double Y, double Z) Lo, (double X, double Y, double Z) Hi, string Why);
 
-/// Rough print settings for the filament estimate alone (check.cs's report):
-/// the slicer keeps the real ones, and no gate reads these. ShellMm is the
-/// solid skin (walls, top and bottom), Infill the filled share of the rest.
+/// The print settings as the slicer has them: ShellMm is the solid skin (walls,
+/// top and bottom), Infill the filled share of the rest, 0 to 1. check.cs
+/// estimates the filament with them, and strength.cs what the part bears, so
+/// with a LoadCase the slicer must be set to at least these.
 public sealed record PrintEstimate(double ShellMm, double Infill, double DensityGcm3);
 
 /// A filament as printed, for the strength check: E its stiffness, InPlane and
@@ -92,9 +93,10 @@ public sealed record Filament(string Name, double E, double InPlane, double Laye
     double LastingStiffness, double CriticalMm, string Source, double Nu = 0.35);
 
 /// Starting figures, for a filament nobody has measured: round ones, near what
-/// Source found or, where brands spread, below it. Brands differ by a factor of two: take InPlane and Layers from the maker's data sheet, the
-/// tensile strengths (X-Y and Z). Never the bending strength, up to twice that,
-/// which only a solid bar reaches.
+/// Source found or, where brands spread, below it. Brands differ by a factor
+/// of two: take InPlane and Layers from the maker's data sheet, the tensile
+/// strengths (X-Y and Z). Never the bending strength, up to twice that, which
+/// only a solid bar reaches.
 public static class Filaments
 {
     public static readonly Filament Pla = new("PLA", 3000, 40, 20, 0.2, 0.5, 2.4,
@@ -106,6 +108,29 @@ public static class Filaments
     public static readonly Filament Petg = new("PETG", 1700, 35, 15, 0.2, 0.5, 2.4,
         "Prusament PETG V0 data sheet (1.7 GPa, 39 MPa, 16.4 MPa between layers); lasting figures and L are PLA's, none published");
 }
+
+/// A face that is held: a point on it, or in a hole for its wall, and the
+/// directions it cannot move in.
+public sealed record Hold((double X, double Y, double Z) At, string Axes = "xyz");
+
+/// A load on a face; exactly one of Newtons (a total, spread evenly),
+/// Pressure (MPa, into the face) and Torque (N mm about the face's centre).
+public sealed record Push((double X, double Y, double Z) At, (double X, double Y, double Z)? Newtons = null,
+    double? Pressure = null, (double X, double Y, double Z)? Torque = null)
+{
+    public bool HasOneLoad => new[] { Newtons is not null, Pressure is not null, Torque is not null }.Count(x => x) == 1;
+}
+
+/// What a printed body must bear, for the STRENGTH gate. Points are in
+/// assembly coordinates, the body as it is drawn: a load on a joint moved
+/// elsewhere is its own case, turned to match. Lasting is a load that stays
+/// for weeks. It must bear MinFactor times the load before the plastic gives
+/// and MinBuckling times before it bows, and move at most MaxMove (mm); Why
+/// says where the load comes from. Filament, if it is not the model's.
+/// AllowUnsettled lets a figure through that is within its limit but still
+/// changes with the mesh; without it that is a problem.
+public sealed record LoadCase(string Name, string Body, Hold[] Hold, Push[] Push, string Why, bool Lasting = false,
+    double MinFactor = 2, double MinBuckling = 3, double? MaxMove = null, Filament? Filament = null, bool AllowUnsettled = false);
 
 /// A KiCad board shown in place, with its parts' 3D models, in the assembly
 /// renders and assembly.step. Display only: it is never fit-checked (KiCad's
@@ -211,6 +236,9 @@ public sealed class Model
     public PrinterError Printer { get; init; } = PrinterError.Fdm;
     public IReadOnlyList<ThinOk> ThinSpots { get; init; } = [];
     public PrintEstimate? Estimate { get; init; }
+    /// What the printed bodies are made of; needed with Loads.
+    public Filament? Filament { get; init; }
+    public IReadOnlyList<LoadCase> Loads { get; init; } = [];
     public IReadOnlyList<Measurement> Measurements { get; init; } = [];
     public IReadOnlyList<Annotation> Annotations { get; init; } = [];
     /// Files outside tools/ and parts/ the model or a script reads (board
@@ -320,6 +348,40 @@ public sealed class Model
                 bad.Add($"thin spot on {t.Body}: no reason given");
             if (!(t.Lo.X < t.Hi.X && t.Lo.Y < t.Hi.Y && t.Lo.Z < t.Hi.Z))
                 bad.Add($"thin spot on {t.Body}: the box is empty (Lo must be below Hi on every axis)");
+        }
+        Dups("load", Loads.Select(c => c.Name));
+        if (Loads.Count > 0 && Estimate is null)
+            bad.Add("loads need an Estimate: how thick the shell is and how much infill");
+        foreach (var c in Loads)
+        {
+            void Bad(string what) => bad.Add($"load '{c.Name}': {what}");
+            if (!IsFileName(c.Name))
+                Bad("names are letters, digits, - and _ (they become file names)");
+            if (Bodies.FirstOrDefault(b => b.Name == c.Body) is not { } body)
+                Bad($"no body '{c.Body}'");
+            else if (!body.Printed)
+                Bad($"'{c.Body}' is not printed");
+            if (string.IsNullOrWhiteSpace(c.Why))
+                Bad("no reason given (where the load comes from)");
+            if (c.Hold.Length == 0)
+                Bad("nothing holds the part");
+            if (c.Push.Length == 0)
+                Bad("nothing pushes on the part");
+            foreach (var h in c.Hold.Where(h => h.Axes.Length == 0 || h.Axes.Any(a => !"xyz".Contains(a))))
+                Bad($"hold axes '{h.Axes}' are not made of x, y and z");
+            if (c.Push.Any(p => !p.HasOneLoad))
+                Bad("a push needs exactly one of Newtons, Pressure and Torque");
+            if (c.Push.Any(p => p.Newtons is (0, 0, 0) || p.Pressure is 0 || p.Torque is (0, 0, 0)))
+                Bad("a push of 0 loads nothing");
+            if (!(c.MinFactor >= 1 && c.MinBuckling >= 1))
+                Bad("MinFactor and MinBuckling must be at least 1: the part must bear the load itself");
+            if (c.MaxMove is <= 0)
+                Bad("MaxMove must be positive");
+            if ((c.Filament ?? Filament) is not { } f)
+                Bad("no filament (the model's Filament, or the load's own)");
+            else if (!(f.E > 0 && f.InPlane > 0 && f.Layers > 0 && f.CriticalMm >= 0 && f.Nu is > 0 and < 0.5
+                       && f.LastingShare is > 0 and <= 1 && f.LastingStiffness is > 0 and <= 1))
+                Bad($"filament '{f.Name}': the strengths and stiffness must be positive, the lasting shares 0 to 1, Nu under 0.5");
         }
         Dups("board", Boards.Select(b => b.Name));
         foreach (var b in Boards)

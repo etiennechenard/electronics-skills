@@ -75,6 +75,6 @@ change (and the note in part.cs says why it did not). Once read, set the
 limit just above it, so a later edit that adds a worse one is caught.
 Bridges and the tops of horizontal holes count.
 
-Printability beyond that (a bridge's length, a snap arm's strain, layer
-direction against load) is judged on the renders and in the review
-(`3dpart-review`). No gate checks strength.
+Printability beyond that (a bridge's length, a snap arm's strain) is judged
+on the renders and in the review (`3dpart-review`). Strength has its own
+gate, for the loads part.cs declares (`strength.md`).

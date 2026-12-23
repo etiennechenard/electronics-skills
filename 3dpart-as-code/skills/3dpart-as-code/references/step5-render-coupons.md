@@ -10,6 +10,7 @@
 | `assembly-iso/isoback/front/top.png` | every non-coupon body in place, references included; each `Board` drawn with its parts (FR4 green, parts dark grey) in place of the keep-outs it replaces |
 | `assembly-<view>-iso/isoback.png` | each `AssemblyView` (step 1), 1600 × 1200: bodies hidden, one cut at a plane (its cut faces capped), one moved — the inside of a closed part |
 | `<body>-dims-*.png` | each annotated body with its parameters as numbered dimension lines (the number is the parameter sheet's `#`); a line hidden behind the part or seen end-on is left out of that view |
+| `<body>-load-<name>-iso/isoback/right.png` | each load: where the body is held, and each force as a line ending on the face it pushes, a pressure or torque as a label (left out where that face is hidden) |
 | `<body>-callouts-*.png` | reproduce mode: the body with its numbered measurement markers |
 
 Views are orthographic: Front looks along +y, Top looks down −z, Iso is
@@ -39,7 +40,7 @@ the renders instead of describing them in prose.
 | Fits | the named fits' gaps |
 | Measurements | reproduce mode only: the measurement table with readings R1-R3, the callout renders below it |
 | Views | the renders: each printed body's print pose, then the assembly and each of its views |
-| Status | model, mode, generation time, the DIM / MESH / FIT problems, how to use the sheet |
+| Status | model, mode, generation time, the DIM / MESH / FIT / STRENGTH problems, how to use the sheet |
 
 A **highlighted** cell is editable: the Value of a `Chosen` or `Measured`
 parameter, or a fit's Gap, that part.cs declares as one literal
@@ -55,8 +56,8 @@ also through a measurement is a problem.
 
 **The loop:** generate -> the user edits and saves, then **closes Excel** ->
 `dotnet run mech/tools/sheet.cs -- pull` (prints one `name: old -> new` line
-per change, then `PULL PROBLEMS: 0` and `rebuild: build, check, fit, render,
-sheet`) -> rebuild. A pull is all-or-nothing: a value that is not a number, a
+per change, then `PULL PROBLEMS: 0` and `rebuild: build, check, fit, strength,
+render, sheet`) -> rebuild. A pull is all-or-nothing: a value that is not a number, a
 locked cell, or a number part.cs changed since the sheet was generated is a
 problem and nothing is written. `sheet.cs` refuses to regenerate over edits
 not yet pulled, and `export.cs` refuses them too. Coupon results are typed

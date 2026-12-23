@@ -10,14 +10,15 @@ namespace Part3dAsCode.Tests;
 /// The templates are consumed two ways: compiled here as plain .cs files,
 /// and #:include'd by .NET 10 file-based apps (dotnet run tool.cs) in the
 /// project tools. This proves the second path, and runs the worked example
-/// through the whole pipeline in a scratch mech/ layout — build, check, fit,
-/// render, export — then breaks it three ways (a dimension, a fit, a stale
-/// build) and expects each gate to say so.
+/// through the whole pipeline in a scratch mech/ layout, then breaks it (a
+/// dimension, a wall, a fit, a load, a stale build) and expects each gate to
+/// say so.
 ///
 /// The pipeline tests need a Python with build123d: PAC_PYTHON names its
 /// interpreter (a venv made from mech/requirements.txt). Without it they
 /// return early, reporting as passed — like pcb-as-code's live kicad-cli
-/// tests when KiCad is absent.
+/// tests when KiCad is absent. Without PAC_FEA_PYTHON (a venv made from
+/// requirements-fea.txt) the example runs with no load.
 public class FileBasedAppTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "part3dascode-app-" + Guid.NewGuid().ToString("N")[..8]);
@@ -46,7 +47,7 @@ public class FileBasedAppTests : IDisposable
         var make = Path.Combine(mech, "tools", "make.cs");
         var (rc, o, e) = await Run(make);
         Assert.True(rc == 0, $"make: {o}{e}");
-        foreach (var s in new[] { "build", "check", "fit", "render", "export" })
+        foreach (var s in new[] { "build", "check", "fit", "strength", "render", "export" })
             Assert.Contains($"ok: {s}", o);
         // the stages' outputs do not make each other stale
         (rc, o, e) = await Run(make, "--status");
@@ -87,8 +88,22 @@ public class FileBasedAppTests : IDisposable
         Assert.Contains("fit slip, pin in bracket: drawn 0.20, both printed: tight 0.00, usual 0.10, loose 0.30: OK", o);
         Assert.Contains("FIT PROBLEMS: 0", o);
 
+        (rc, o, e) = await Tool(mech, "strength");
+        Assert.True(rc == 0, $"strength: {o}{e}");
+        Assert.Contains("STRENGTH PROBLEMS: 0", o);
+        if (PacFea() is not null)
+        {
+            Assert.Contains("load shelf on bracket, PETG: holds", o);
+            Assert.Equal(2, o.Split("  held: 42.73 mm2").Length - 1);   // the two screw holes
+            Assert.Contains("  pushed: 160 mm2, (-20, 30, 0) to (20, 30, 4)", o);
+            Assert.Contains("An estimate, not a test", o);
+        }
+        else
+            Assert.Contains("no loads declared", o);
+
         (rc, o, e) = await Tool(mech, "render");
         Assert.True(rc == 0, $"render: {o}{e}");
+        Assert.Equal(PacFea() is not null, File.Exists(Path.Combine(mech, "build", "renders", "bracket-load-shelf-iso.png")));
         Assert.True(File.Exists(Path.Combine(mech, "build", "renders", "assembly-iso.png")));
         foreach (var v in new[] { "iso", "isoback" })
             Assert.True(File.Exists(Path.Combine(mech, "build", "renders", $"assembly-cutaway-{v}.png")), v);
@@ -113,10 +128,11 @@ public class FileBasedAppTests : IDisposable
             .Order(StringComparer.Ordinal).Select(f => (f, Convert.ToHexString(File.ReadAllBytes(f)).GetHashCode())).ToList();
         (rc, o, e) = await Tool(mech, "build");
         Assert.True(rc == 0, $"build: {o}{e}");
-        foreach (var s in new[] { "fit", "render", "export" })
+        foreach (var s in new[] { "fit", "strength", "render", "export" })
         {
             (rc, o, e) = await Tool(mech, s);
             Assert.True(rc == 0, $"{s}: {o}{e}");
+            Assert.DoesNotContain("solving", o);   // the same solid under the same load is known
         }
         Assert.Contains("unchanged in out", o);
         Assert.Equal(outBefore, Directory.GetFiles(Path.Combine(mech, "out"), "*", SearchOption.AllDirectories)
@@ -136,14 +152,15 @@ public class FileBasedAppTests : IDisposable
         Assert.Contains("STALE PROBLEMS", o);
 
         // a dimension the geometry does not honour, a wall under its limit,
-        // and a fit too tight to hold
+        // a fit too tight to hold and a load too heavy
         var part = Path.Combine(mech, "tools", "part.cs");
         var src = File.ReadAllText(part);
         src = src.Replace("ExpectedDim.Of(P(ps, \"base.t\"), \"bracket.base.t\", 0.01)",
                           "new(\"bracket.base.t\", 4.5, 0.01)")
                  .Replace("Clearances = [new(\"pin\", \"bracket\", slip.Gap * 0.75, \"radial slip gap\", Fit: \"slip\")]",
                           "Clearances = [new(\"pin\", \"bracket\", 0.3, \"radial slip gap\")]")
-                 .Replace("MinWall: 1.2", "MinWall: 4.2");
+                 .Replace("MinWall: 1.2", "MinWall: 4.2")
+                 .Replace("Newtons: (0, 0, -5)", "Newtons: (0, 0, -50)");
         File.WriteAllText(part, src);
         (rc, o, e) = await Tool(mech, "build");
         Assert.True(rc == 0, $"build: {o}{e}");
@@ -157,11 +174,24 @@ public class FileBasedAppTests : IDisposable
         Assert.Equal(1, rc);
         Assert.Contains("clearance pin/bracket: gap 0.2 mm, needs >= 0.3", o);
         Assert.Contains("FIT PROBLEMS: 1", o);
+        if (PacFea() is not null)
+        {
+            (rc, o, _) = await RunWith(Path.Combine(mech, "tools", "strength.cs"), new() { ["PAC_FEA_PYTHON"] = Path.Combine(mech, "none") });
+            Assert.Equal(1, rc);
+            Assert.Contains("no solver: PAC_FEA_PYTHON points at", o);
+            Assert.Contains("STRENGTH PROBLEMS: 1", o);
+            (rc, o, _) = await Tool(mech, "strength");
+            Assert.Equal(1, rc);
+            Assert.Contains("load shelf on bracket, PETG: weak", o);
+            Assert.Contains("shelf: stress factor 0.4", o);
+        }
         (rc, _, _) = await Tool(mech, "render");
         Assert.Equal(0, rc);
         (rc, o, _) = await Tool(mech, "export");
         Assert.Equal(1, rc);
         Assert.Contains("EXPORT REFUSED", o);
+        if (PacFea() is not null)
+            Assert.Contains("STRENGTH shelf: stress factor 0.4", o);
     }
 
     /// A 20 x 10 mm board centred on (100, 100) on the KiCad page, no parts.
@@ -248,7 +278,7 @@ public class FileBasedAppTests : IDisposable
         Assert.Contains("bracket.w: 40.0 -> 42.0", o);
         Assert.Contains("slip: 0.2 -> 0.25", o);
         Assert.Contains("PULL PROBLEMS: 0", o);
-        Assert.Contains("rebuild: build, check, fit, render, sheet", o);
+        Assert.Contains("rebuild: build, check, fit, strength, render, sheet", o);
 
         var after = File.ReadAllText(part);
         var changed = before.Split('\n').Zip(after.Split('\n')).Where(z => z.First != z.Second).Select(z => z.Second.Trim()).ToList();
@@ -309,7 +339,7 @@ public class FileBasedAppTests : IDisposable
             return;
         var mech = Scaffold();
         var layout = new Layout(mech);
-        foreach (var step in new[] { "build", "check", "fit", "render" })
+        foreach (var step in new[] { "build", "check", "fit", "strength", "render" })
         {
             var (rc0, o0, e0) = await Tool(mech, step);
             Assert.True(rc0 == 0, $"{step}: {o0}{e0}");
@@ -335,7 +365,7 @@ public class FileBasedAppTests : IDisposable
         Assert.True(rc == 0, $"pull: {o}{e}");
         Assert.Contains("bracket.w: 40.0 -> 42.0", o);
 
-        foreach (var step in new[] { "build", "check", "fit", "render" })
+        foreach (var step in new[] { "build", "check", "fit", "strength", "render" })
         {
             var (rc1, o1, e1) = await Tool(mech, step);
             Assert.True(rc1 == 0, $"{step} after pull: {o1}{e1}");
@@ -378,7 +408,7 @@ public class FileBasedAppTests : IDisposable
     /// where a copy is a self-copy — File.Copy throws on it, so skip it.
     private static void CopyTools(string templates, string tools)
     {
-        foreach (var f in Directory.GetFiles(templates, "*.cs").Concat(Directory.GetFiles(templates, "pac.py")))
+        foreach (var f in Directory.GetFiles(templates, "*.cs").Concat(Directory.GetFiles(templates, "pac*.py")))
         {
             var dst = Path.Combine(tools, Path.GetFileName(f));
             if (string.Equals(dst, f, OperatingSystem.IsWindows()
@@ -406,10 +436,25 @@ public class FileBasedAppTests : IDisposable
             : (Path.Combine(templates, "part.cs"), Path.Combine(templates, "parts", "bracket.py"));
         File.Copy(model, Path.Combine(tools, "part.cs"), overwrite: true);
         File.Copy(geometry, Path.Combine(parts, "bracket.py"));
-        var req = Path.Combine(templates, "requirements.txt");
-        File.Copy(File.Exists(req) ? req : Path.Combine(templates, "..", "requirements.txt"), Path.Combine(mech, "requirements.txt"));
+        foreach (var name in new[] { "requirements.txt", "requirements-fea.txt" })
+        {
+            var req = Path.Combine(templates, name);
+            File.Copy(File.Exists(req) ? req : Path.Combine(templates, "..", name), Path.Combine(mech, name));
+        }
+        // without a solver to use, the example's load goes: solving it would
+        // install one, a download no test should start
+        if (PacFea() is null)
+        {
+            var part = Path.Combine(tools, "part.cs");
+            var src = File.ReadAllText(part);
+            var none = System.Text.RegularExpressions.Regex.Replace(src, @"\bLoads =\s*\[.*?\n\s*\],", "Loads = [],", System.Text.RegularExpressions.RegexOptions.Singleline);
+            Assert.NotEqual(src, none);
+            File.WriteAllText(part, none);
+        }
         return mech;
     }
+
+    private static string? PacFea() => Environment.GetEnvironmentVariable("PAC_FEA_PYTHON") is { Length: > 0 } py ? py : null;
 
     private static string? Pac()
     {
@@ -436,7 +481,9 @@ public class FileBasedAppTests : IDisposable
         return path!;
     }
 
-    private static async Task<(int Rc, string Stdout, string Stderr)> Run(string tool, params string[] args)
+    private static Task<(int Rc, string Stdout, string Stderr)> Run(string tool, params string[] args) => RunWith(tool, [], args);
+
+    private static async Task<(int Rc, string Stdout, string Stderr)> RunWith(string tool, Dictionary<string, string> env, params string[] args)
     {
         var psi = new ProcessStartInfo("dotnet")
         {
@@ -444,6 +491,8 @@ public class FileBasedAppTests : IDisposable
             RedirectStandardError = true,
             UseShellExecute = false,
         };
+        foreach (var (k, v) in env)
+            psi.Environment[k] = v;
         psi.ArgumentList.Add("run");
         psi.ArgumentList.Add(tool);
         if (args.Length > 0)

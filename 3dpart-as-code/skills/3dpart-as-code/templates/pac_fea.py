@@ -45,7 +45,7 @@ import numpy as np
 from netgen.libngpy._meshing import NgException
 from netgen.occ import OCCGeometry, Vertex, gp_Pnt
 from ngsolve import (BND, CF, TET, VOL, BilinearForm, Det, Grad, GridFunction, Id,
-                     InnerProduct, IntegrationRule, Integrate, L2, LinearForm, Mesh,
+                     IfPos, InnerProduct, IntegrationRule, Integrate, L2, LinearForm, Mesh,
                      SetNumThreads, Sym, TaskManager, Trace,
                      VectorH1, ds, dx, specialcf, x, y, z)
 from ngsolve.comp import IntegrationRuleSpace
@@ -55,8 +55,10 @@ from scipy.spatial import cKDTree
 
 ROUNDS = 6            # meshes at most
 MAX_DOF = 600_000     # unknowns at most: about 4 GB of memory
-SETTLED = 0.05        # change from one mesh to the next, twice running; a stress with no
-                      # finite value climbs by 20% or more
+# change from one mesh to the next, twice running; a stress with no finite value climbs
+# by 20% or more. In a print movement is slow to settle (the skins slide on the infill,
+# which takes a fine mesh all over) and hangs on a stiffness nobody knows to 10%
+SETTLED = {"peak": 0.05, "move": 0.1, "buckling": 0.05}
 CHECK = IntegrationRule(TET, 4)   # where an element is checked for folding
 MESH_SECONDS = 60     # a mesh that takes longer is taken for hung
 NO_MESH = 3           # exit code
@@ -250,10 +252,6 @@ class Problem:
             f.name = name
         self.hold = [(h, pick(self.shape, h["at"], "hold")) for h in case["hold"]]
         self.push = [(p, pick(self.shape, p["at"], "push")) for p in case["push"]]
-        for p, fs in self.push:
-            acts = {a for a, n in zip("xyz", p.get("newtons", (1, 1, 1))) if n}
-            if any(set(fs) & set(held) and acts <= set(h.get("axes", "xyz")) for h, held in self.hold):
-                raise FeaError(f"case '{case['name']}': the push at {tuple(p['at'])} is on a held face")
         volume, area = self.shape.mass, sum(f.mass for f in self.shape.faces)
         self.thickness = 2 * volume / area       # a plate's own thickness, a bar's half
         lo, hi = self.shape.bounding_box
@@ -321,6 +319,21 @@ class Problem:
                                 mesh, BND, definedon=where)).reshape(3, 3)
         w = np.linalg.solve(np.trace(rr) * np.eye(3) - rr, np.array(push["torque"], float))
         return CF((w[1] * r[2] - w[2] * r[1], w[2] * r[0] - w[0] * r[2], w[0] * r[1] - w[1] * r[0])), where
+
+    def check_pushes(self, mesh):
+        """Refuse a push that only presses against what holds its face: the
+        part would not feel it, and seem to bear anything."""
+        for push, faces in self.push:
+            t, where = self.traction(mesh, push, faces)
+            total = felt = 0
+            for i, axis in enumerate("xyz"):
+                held = {f for h, fs in self.hold if axis in h.get("axes", "xyz") for f in fs}
+                for f in faces:
+                    size = Integrate(IfPos(t[i], t[i], -t[i]), mesh, BND, definedon=self.region(mesh, [f]))
+                    total += size
+                    felt += 0 if f in held else size
+            if felt < 0.01 * total:
+                raise FeaError(f"case '{self.case['name']}': the push at {tuple(push['at'])} is on a held face")
 
     def solve(self, mesh):
         blocked = {a: "|".join(self.names[i] for h, fs in self.hold if a in h.get("axes", "xyz") for i in fs)
@@ -481,7 +494,7 @@ def refine(mesh, field, hot):
     order = np.argsort(field.error)[::-1]
     share = np.cumsum(field.error[order]) / field.error.sum()
     marked = np.zeros(len(order), bool)
-    room = (MAX_DOF - unknowns(mesh)) // 180     # a split element adds 110 to 150, neighbours included
+    room = (MAX_DOF - unknowns(mesh)) // 240     # a split element adds 110 to 220, neighbours included
     marked[order[:max(1, min(room, int(np.searchsorted(share, 0.6))))]] = True
     marked |= np.isin(field.elements, hot).any(axis=1)
     mesh.UnsetDeformation()
@@ -490,8 +503,8 @@ def refine(mesh, field, hot):
     curve(mesh)
 
 
-def close(a, b):
-    return a == b or abs(a - b) <= SETTLED * max(abs(a), abs(b)) < float("inf")
+def close(a, b, within):
+    return a == b or abs(a - b) <= within * max(abs(a), abs(b)) < float("inf")
 
 
 def beside(values, span):
@@ -506,6 +519,7 @@ def run(case, folder, fine, log):
     if unknowns(mesh) > MAX_DOF:
         raise FeaError(f"{case['step']}: {unknowns(mesh)} unknowns on the coarsest mesh, more than {MAX_DOF}; "
                        "simplify the part (tiny fillets and lettering cost the most)")
+    p.check_pushes(mesh)
     limits = case["limits"]
     settled = dict.fromkeys(("peak", "move", "buckling"), False)
     for number in range(1, ROUNDS + 1):
@@ -548,7 +562,7 @@ def run(case, folder, fine, log):
         log(f"  mesh {number}: {V.ndof} unknowns, peak {now['peak']:.4g} MPa, "
             f"moves {now['move']:.4g} mm, buckles at x{now['buckling'] or float('nan'):.4g} ({time.time() - started:.1f} s)")
         if number > 2:         # one agreement can be luck, on a coarse mesh even at a sharp corner
-            settled = {k: all(b[k] is not None and c[k] is not None and close(b[k], c[k])
+            settled = {k: all(b[k] is not None and c[k] is not None and close(b[k], c[k], SETTLED[k])
                               for b, c in zip(rounds[-3:], rounds[-2:]))
                        for k in settled}
             for k, span in limits.items():
@@ -557,13 +571,17 @@ def run(case, folder, fine, log):
             settled["peak"] &= not endless
             if all(settled[k] or k not in limits or k == "peak" and endless for k in settled):
                 break
-        if number == ROUNDS:
+        # a mesh with hardly any room to grow would agree with this one and prove nothing
+        if number == ROUNDS or unknowns(mesh) > 0.8 * MAX_DOF:
             break
         refine(mesh, field, hot)
         if unknowns(mesh) > MAX_DOF:
             break
     if case.get("read") and outside:
         raise FeaError(f"case '{case['name']}': read point ({', '.join(f'{c:g}' for c in outside)}) is not in the part")
+    if now["buckling"] is None:
+        raise FeaError(f"case '{case['name']}': no answer to when the part bows, the search for it did not converge; "
+                       "a small change to the part or its load may help")
     where = lambda q: [round(float(c), 2) for c in q]
     out = {
         "name": case["name"], "step": case["step"], "settled": settled,

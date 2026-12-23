@@ -103,6 +103,13 @@ public static class PartDesign
             Sweeps = [new("pin", (0, 0, 25), ["bracket"], slip.Gap * 0.75, Note: "dropped in from above")],
             Joints = [new("pin-turn", JointKind.Turn, ["pin"], (0, 0, 1), (0, hy, 0), -180, 180, ["bracket"], slip.Gap * 0.5)],
             Estimate = new(ShellMm: 1.2, Infill: 0.2, DensityGcm3: 1.27),
+            Filament = Filaments.Petg,
+            // screwed to a wall by its two holes, pushed on the front edge
+            Loads =
+            [
+                new("shelf", "bracket", [new((-sx, ut / 2, sz)), new((sx, ut / 2, sz))],
+                    [new((0, d, t / 2), Newtons: (0, 0, -5))], "a light push down on the front edge", MaxMove: 1),
+            ],
             Annotations = annotations,
             // the bracket cut through the pin's axis: the pin in its hole; the
             // pin lifted out; the hole with the pin hidden

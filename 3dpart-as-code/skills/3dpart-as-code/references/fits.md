@@ -93,5 +93,6 @@ support: it sags or comes out rough, by a few tenths.
 
 ## Not covered
 
-Shrinkage over a long part, resin and SLS printers, and whether the part
-is strong enough. No gate checks strength.
+Shrinkage over a long part, and resin and SLS printers. Whether the part is
+strong enough is the STRENGTH gate's question (`strength.md`); a snap arm
+bent on purpose is judged by the stretch above, not by it.

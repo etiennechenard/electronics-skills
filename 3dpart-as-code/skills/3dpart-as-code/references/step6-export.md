@@ -25,10 +25,12 @@
   holding a sheet problem (`SHEET <problem>`, for example a conflict because
   part.cs changed since the sheet was made), which pull refuses too: fix the
   cell, or delete the sheet to discard it;
-- any DIM, MESH or FIT problem, re-checked from the build's own files.
+- any DIM, MESH or FIT problem, re-checked from the build's own files;
+- a declared load that is weak, or not solved for this very solid, load and
+  print setting.
 
 It prints `EXPORT REFUSED` with the list. Fix, then re-run the chain:
-build → check → fit → render → export.
+build → check → fit → strength → render → export.
 
 `out/` is committed: it is the deliverable. A file in it is replaced only
 when its content changes (`Deliverables.Publish` in mech.cs), files the
