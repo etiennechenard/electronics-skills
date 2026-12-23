@@ -391,6 +391,79 @@ public class FileBasedAppTests : IDisposable
     }
 
     [Fact]
+    public async Task Orient_printsOnASlopedFace_andComparesDirections()
+    {
+        if (!DotnetOnPath() || Pac() is null)
+            return;
+        var mech = Scaffold();
+        var part = Path.Combine(mech, "tools", "part.cs");
+        // a plate leaning by 30 degrees, printed on its underside
+        const string bed = "(58.5, 0, 17.402)";
+        var src = File.ReadAllText(part);
+        var pin = "new(\"pin\", \"parts/bracket.py\", \"+Z\"),";
+        Assert.Contains(pin, src);
+        src = src.Replace(pin, $"{pin}\n                new(\"plate\", \"parts/bracket.py\", Bed: {bed}),");
+        File.WriteAllText(part, src);
+        var geometry = Path.Combine(mech, "parts", "bracket.py");
+        File.WriteAllText(geometry, File.ReadAllText(geometry).Replace("pac.finish()", "pac.body(\"plate\", Pos(60, 0, 20) * Rot(0, 30, 0) * Box(20, 10, 6))\npac.finish()"));
+
+        var (rc, o, e) = await Tool(mech, "orient");
+        Assert.Equal(1, rc);
+        Assert.Contains("run build.cs first", o);
+
+        (rc, o, e) = await Tool(mech, "build");
+        Assert.True(rc == 0, $"build: {o}{e}");
+        var stl = Mesh.Stl.Load(new Layout(mech).Stl("plate"));
+        var size = stl.Bounds().Size;
+        Assert.Equal((20, 10, 6), (Math.Round(size.X, 2), Math.Round(size.Y, 2), Math.Round(size.Z, 2)));
+        Assert.Equal(200, stl.Tris.Where(t => t.A.Z < 0.01 && t.B.Z < 0.01 && t.C.Z < 0.01).Sum(t => t.Area), 1);
+
+        (rc, o, e) = await Run(Path.Combine(mech, "tools", "orient.cs"), "bracket", "plate", "--mech", mech);
+        Assert.True(rc == 0, $"orient: {o}{e}");
+        Assert.Contains("bracket: 4 directions, now +Z", o);
+        Assert.Contains("keep it: nothing beats +Z", o);
+        Assert.Contains($"plate: 6 directions, now {bed.Replace("17.402", "17.4")}", o);
+        Assert.Contains($"keep it: nothing beats {bed.Replace("17.402", "17.4")}", o);
+        Assert.DoesNotContain("pin: ", o);
+        Assert.Equal(PacFea() is not null, o.Contains("over 4 x"));
+        Assert.True(File.Exists(Path.Combine(mech, "build", "orient", "plate.png")));
+
+        (rc, o, e) = await Run(Path.Combine(mech, "tools", "orient.cs"), "nope", "--mech", mech);
+        Assert.Equal(1, rc);
+        Assert.Contains("no part nope; the parts are bracket, pin, plate", o);
+
+        // off the face; on its lower edge; on the bracket's base top, with the upright beyond it
+        foreach (var (body, at, why) in new[] { ("plate", "(58.5, 0, 12)", "no flat face there"), ("plate", "(58.5, 5, 17.402)", "on the edge between two faces"),
+            ("bracket", "(15, 10, 4)", "the part cannot lie on it") })
+        {
+            File.WriteAllText(part, body == "plate" ? src.Replace(bed, at) : src.Replace("new(\"bracket\", \"parts/bracket.py\", \"+Z\", Note", $"new(\"bracket\", \"parts/bracket.py\", Bed: {at}, Note"));
+            (rc, o, e) = await Tool(mech, "build");
+            Assert.NotEqual(0, rc);
+            Assert.Contains($"body '{body}': the bed face at {at}: {why}", o + e);
+        }
+    }
+
+    /// The bracket under twice its load: standing on its side it bears more,
+    /// but its pin hole prints sideways. Minutes of solving, so on request.
+    [Fact]
+    public async Task Orient_callsTheLoadedBracketATrade()
+    {
+        if (!DotnetOnPath() || Pac() is null || PacFea() is null || Environment.GetEnvironmentVariable("PAC_FEA_ALL") != "1")
+            return;
+        var mech = Scaffold();
+        var part = Path.Combine(mech, "tools", "part.cs");
+        var src = File.ReadAllText(part);
+        Assert.Contains("Newtons: (0, 0, -5)", src);
+        File.WriteAllText(part, src.Replace("Newtons: (0, 0, -5)", "Newtons: (0, 0, -10)"));
+        var (rc, o, e) = await Tool(mech, "build");
+        Assert.True(rc == 0, $"build: {o}{e}");
+        (rc, o, e) = await Run(Path.Combine(mech, "tools", "orient.cs"), "bracket", "--mech", mech);
+        Assert.True(rc == 0, $"orient: {o}{e}");
+        Assert.Contains("a trade: +X, bears at least", o);
+        Assert.Contains("bracket.hole.d prints sideways and has a slip fit", o);
+    }
+
+    [Fact]
     public void CopyTools_survivesTheProjectLayoutWhereTemplatesAreTools()
     {
         // kickoff's project layout: the suite lives in mech/tools/tests/

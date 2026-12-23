@@ -40,4 +40,6 @@ var mesh = Gates.Meshes(m, l, probes, lines);
 foreach (var line in lines)
     Console.WriteLine(line);
 bad += Gates.Report("MESH", mesh);
+if (m.Bodies.Where(b => mesh.Any(p => p.StartsWith($"{b.Name}: overhang "))).Select(b => b.Name).ToList() is { Count: > 0 } over)
+    Console.WriteLine($"another way up may print without it: dotnet run mech/tools/orient.cs -- {string.Join(" ", over)}");
 return bad > 0 ? 1 : 0;

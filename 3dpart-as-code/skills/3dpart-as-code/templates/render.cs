@@ -71,7 +71,7 @@ foreach (var b in m.Bodies.Where(b => b.Printed))
 {
     var s = new Scene().Add(Stl.Load(l.Stl(b.Name)), colour[b.Name]);
     foreach (var v in views)
-        Save(s, v, b.Name, $"{b.Name} print up {b.Up}");
+        Save(s, v, b.Name, $"{b.Name} print {b.Pose}");
 }
 var asm = Assembly();
 foreach (var v in new[] { View.Iso, View.IsoBack, View.Front, View.Top })

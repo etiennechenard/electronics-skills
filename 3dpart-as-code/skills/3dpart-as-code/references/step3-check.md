@@ -26,10 +26,10 @@ Every printed body's STL (print pose):
 | N shells | more than one body in one STL | a boolean left a floating sliver; a split that did not separate |
 | degenerate triangles | zero area | a feature thinner than the tessellation |
 | volume not positive | inside-out | the same as wound-opposite, everywhere |
-| does not fit the envelope | too big for the printer, as is or turned 90° about z | split the body (part.cs), or change `Up` |
+| does not fit the envelope | too big for the printer, as is or turned 90° about z | split the body (part.cs), or change `Up` or `Bed` |
 | wall N mm, needs >= M | thinner than the body's `MinWall` | thicken it, or declare it in `ThinSpots` (below) |
 | wall check incomplete | rays that never left the solid | an open mesh: fix that first |
-| overhang N mm2, limit M | the largest single overhang is over `MaxOverhang` | chamfer it, change `Up`, or raise the limit knowingly |
+| overhang N mm2, limit M | the largest single overhang is over `MaxOverhang` | chamfer it, print it another way up (`orient.cs -- <body>`, `orientation.md`), or raise the limit knowingly |
 | tessellation lost material | mesh volume ≠ solid volume by > 1 % | `Tolerance` too coarse for small features |
 
 pac validates solids before export, so on a healthy pipeline these stay at
@@ -70,7 +70,7 @@ The total beyond 45 degrees, then the largest single one and where it is.
 (One degree of slack: an exact 45 degree chamfer does not count.)
 Over the body's `MaxOverhang` that largest one is a problem. Without a
 limit it is only reported, since support is the slicer's decision. But read
-it: a large overhang on a functional surface usually means `Up` should
+it: a large overhang on a functional surface usually means `Up` (or `Bed`) should
 change (and the note in part.cs says why it did not). Once read, set the
 limit just above it, so a later edit that adds a worse one is caught.
 Bridges and the tops of horizontal holes count.

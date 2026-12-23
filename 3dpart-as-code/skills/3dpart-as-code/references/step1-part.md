@@ -62,7 +62,12 @@ new Body("lid", "parts/case.py", Up: "-Z", Note: "printed upside down: the top f
 - **Up** is the part axis that points up on the printer. Choose it for the
   strength direction (layers are weakest in tension across them), the
   surfaces that matter (the bed face is flat and smooth), and the
-  overhangs. Write the reason in `Note`.
+  overhangs. Write the reason in `Note`. Once it builds,
+  `dotnet run mech/tools/orient.cs -- <body>` compares the directions and
+  recommends one (`orientation.md`).
+- **Bed**, instead of `Up`, prints the body on a sloped face: a point on the
+  flat face that lies on the printer, in assembly coordinates, computed from
+  the parameters.
 - **Kind**: `Part` (printed), `Coupon` (a printed test slice, step 5),
   `Reference` (a mating board, a bought part, a keep-out volume — fit-checked,
   never printed).

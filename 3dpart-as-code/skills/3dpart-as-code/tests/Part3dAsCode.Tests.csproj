@@ -29,6 +29,7 @@
     <Compile Include="..\templates\stl.cs" Link="stl.cs" />
     <Compile Include="..\templates\checks.cs" Link="checks.cs" />
     <Compile Include="..\templates\fea.cs" Link="fea.cs" />
+    <Compile Include="..\templates\direction.cs" Link="direction.cs" />
     <Compile Include="..\templates\raster.cs" Link="raster.cs" />
     <Compile Include="..\templates\partedit.cs" Link="partedit.cs" />
     <Compile Include="..\templates\paramsheet.cs" Link="paramsheet.cs" />

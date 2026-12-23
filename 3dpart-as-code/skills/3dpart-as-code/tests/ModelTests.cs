@@ -195,6 +195,23 @@ public class ModelTests : IDisposable
     }
 
     [Fact]
+    public void Bed_isCheckedAndOnlyWrittenWhenSet()
+    {
+        Model With(Body b, DirectionRules? r = null) => new() { Name = "t", Envelope = new(100, 100, 100), Bodies = [b], Directions = r ?? new() };
+        var on = With(new("a", "s.py", Bed: (1, 2.5, 3)));
+        Assert.Empty(on.Validate());
+        Assert.Equal("on its face at (1, 2.5, 3)", on.Bodies[0].Pose);
+        Assert.Equal("[1,2.5,3]", on.ToJson()["bodies"]![0]!["bed"]!.ToJsonString());
+        var off = With(new("a", "s.py", "-X"));
+        Assert.Equal("up -X", off.Bodies[0].Pose);
+        Assert.Null(off.ToJson()["bodies"]![0]!["bed"]);
+        Assert.Contains(With(new("a", "s.py", "-X", Bed: (1, 2, 3))).Validate(), p => p.Contains("Up and Bed both say how it is printed"));
+        Assert.Contains(With(new("a", "s.py", Kind: BodyKind.Reference, Bed: (1, 2, 3))).Validate(), p => p.Contains("Bed is for printed bodies"));
+        Assert.Contains(With(new("a", "s.py"), new(Bridge: -1)).Validate(), p => p.StartsWith("directions:"));
+        Assert.Contains(With(new("a", "s.py"), new(AlikeStrength: 1)).Validate(), p => p.StartsWith("directions:"));
+    }
+
+    [Fact]
     public void Json_carriesWhatTheScriptsRead()
     {
         var j = Model().ToJson();

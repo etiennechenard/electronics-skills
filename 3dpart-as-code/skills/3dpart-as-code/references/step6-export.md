@@ -8,7 +8,7 @@
 | `<body>.step` | CAD (Fusion 360): assembly coordinates, one per part and coupon |
 | `assembly.step` | every body in place, references included |
 | `renders/*.png` | the review views |
-| `manifest.json` | per file: sha256, bytes; per STL: body, kind, up, size, volume |
+| `manifest.json` | per file: sha256, bytes; per STL: body, kind, up (or bed, the point its `Bed` names), size, volume |
 
 ## It refuses
 

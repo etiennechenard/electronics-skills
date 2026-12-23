@@ -6,6 +6,7 @@
 
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Mech;
@@ -75,7 +76,7 @@ public sealed record Layout(string Root)
     /// tool's includes), and the pipeline's own files (make.cs's stage list
     /// and runner).
     public static readonly string[] NotInputs =
-        ["stl.cs", "raster.cs", "checks.cs", "partedit.cs", "paramsheet.cs", "pipeline.cs", "stages.cs", "fea.cs", "pac_fea.py"];
+        ["stl.cs", "raster.cs", "checks.cs", "partedit.cs", "paramsheet.cs", "pipeline.cs", "stages.cs", "fea.cs", "direction.cs", "pac_fea.py"];
 
     /// Every file the outputs derive from: everything build.cs pulls in with
     /// `#:include`, transitively — so a file outside mech/ (the board
@@ -124,6 +125,36 @@ public sealed record Layout(string Root)
             }
         }
         return order;
+    }
+}
+
+/// A flat face: a point on it, its outward normal, its area (mm2).
+public sealed record Flat((double X, double Y, double Z) At, (double X, double Y, double Z) Normal, double Area);
+
+/// A round face: a point on its axis, midway along, the axis, its radius and length (mm),
+/// how far round it goes (degrees), whether it is a hole, and the probe that
+/// measured it, if one did.
+public sealed record Round((double X, double Y, double Z) At, (double X, double Y, double Z) Axis, double Radius, double Length,
+    double Turn, bool Hole, string? Probe);
+
+/// What pac.finish wrote about a printed body beside its probes, off the exact
+/// solid: which way is up on the printer, and its flat and round faces.
+public sealed record BodyFacts((double X, double Y, double Z) Up, IReadOnlyList<Flat> Flats, IReadOnlyList<Round> Rounds)
+{
+    /// Null when the body's script has not been built, or by an older pac.py.
+    public static BodyFacts? Load(Layout l, string script, string body)
+    {
+        if (!File.Exists(l.Probe(script)))
+            return null;
+        using var doc = JsonDocument.Parse(File.ReadAllText(l.Probe(script)));
+        if (!doc.RootElement.TryGetProperty("bodies", out var all) || !all.TryGetProperty(body, out var b) || !b.TryGetProperty("up", out var up))
+            return null;
+        static (double, double, double) P(JsonElement e) => (e[0].GetDouble(), e[1].GetDouble(), e[2].GetDouble());
+        static double D(JsonElement e, string name) => e.GetProperty(name).GetDouble();
+        return new(P(up),
+            [.. b.GetProperty("flats").EnumerateArray().Select(f => new Flat(P(f.GetProperty("at")), P(f.GetProperty("normal")), D(f, "area")))],
+            [.. b.GetProperty("rounds").EnumerateArray().Select(r => new Round(P(r.GetProperty("at")), P(r.GetProperty("axis")), D(r, "radius"),
+                D(r, "length"), D(r, "turn"), r.GetProperty("hole").GetBoolean(), r.GetProperty("probe").GetString()))]);
     }
 }
 

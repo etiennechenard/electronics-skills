@@ -205,7 +205,7 @@ public static class MeshCheck
     /// The triangles that face down more than `deg` from the vertical,
     /// except those lying on the bed. One degree of slack keeps an exact
     /// 45 degree chamfer from counting by rounding.
-    static IEnumerable<int> Overhanging(Stl s, V3 up, double deg)
+    internal static IEnumerable<int> Overhanging(Stl s, V3 up, double deg)
     {
         if (s.Tris.Count == 0)
             return [];
@@ -403,7 +403,7 @@ public static class WallCheck
 
     /// Points about `spacing` apart over a triangle, in rows along its
     /// longest side: a long sliver (a cylinder's facet) gets one row.
-    static List<V3> Points(Tri t, double spacing)
+    internal static List<V3> Points(Tri t, double spacing)
     {
         var (a, b, c) = (t.A, t.B, t.C);
         if ((c - b).Length > Math.Max((b - a).Length, (a - c).Length))
@@ -475,12 +475,13 @@ sealed class RayTree
         return me;
     }
 
-    /// The nearest face the ray leaves the solid through, and how far it is.
-    public (double T, int Tri)? Exit(V3 from, V3 dir)
+    /// The nearest face the ray leaves the solid through, and how far it is;
+    /// null when there is none closer than `within`.
+    public (double T, int Tri)? Exit(V3 from, V3 dir, double within = double.MaxValue)
     {
         if (_nodes.Count == 0)
             return null;
-        var best = double.MaxValue;
+        var best = within;
         var tri = -1;
         Span<int> stack = stackalloc int[128];
         var top = 0;
