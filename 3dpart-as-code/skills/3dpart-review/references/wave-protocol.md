@@ -7,13 +7,13 @@ A **reviewer budget** — a fixed total of cheap read-only reviewer agents — c
 - **authored** — files written directly: `docs/` (`mech.md` first), `README.md`, `AGENTS.md`, `mech/tools/*.cs` (`part.cs`, the libraries, the entry tools, tests), `mech/tools/pac*.py`, `mech/parts/*.py`, `mech/requirements*.txt`. Reviewed **as a diff**.
 - **parts** — generated artifacts, per printed body (one indivisible unit): its `mech/build/renders/<body>-*.png` and its lines in `build/probe-*.json`, plus the shared `assembly-*.png` renders `build/fit.json` and `build/strength.json`. Reviewed **as files** — images read visually, JSON read for the numbers. Never the STL or STEP bytes.
 
-The gates (`BUILD`, `DIM`, `MESH`, `FIT`, `STRENGTH` at 0, tool tests) are the floor; the sweep spends reviewers on what they cannot see. **A condition a gate checks and passes is not a finding; a check the gates LACK is** — a mate with no clearance check, a critical number with no probe, an insertion path with no sweep, a moving part with no joint, a part that carries something with no load.
+The gates (`BUILD`, `DIM`, `MESH`, `FIT`, `STRENGTH` at 0, `SNAP` too where there are clips, tool tests) are the floor; the sweep spends reviewers on what they cannot see. **A condition a gate checks and passes is not a finding; a check the gates LACK is** — a mate with no clearance check, a critical number with no probe, an insertion path with no sweep, a moving part with no joint, a clip with no `Snap`, a part that carries something with no load.
 
 ## Step 1 — Scope
 
 1. **Branch and base.** Current HEAD unless the invocation names a branch (checked out here, before anything is measured). Base: the invocation's ref, else `git merge-base main HEAD`. No `main` → stop, ask for the base. "Nothing to review" only when `git diff <base>` is empty after this step.
 2. **Working tree as found.** A dirty tree makes a branch switch a question, never a force. Never ask for a commit or stash. Snapshot `git status --porcelain` (rides to the final report). Untracked files: list them, ask which belong in; the chosen are intent-added file by file (`git add -N <file>`; never `git add -N .`); `mech/build/`, `mech/.venv/`, `mech/.venv-fea/`, `bin/`, `obj/` are never offered in. Merge/rebase in progress → stop, ask.
-3. **Build first.** Run the chain once (`dotnet run mech/tools/make.cs` where the project has it, which runs only the stale stages; else `build.cs`, `check.cs`, `fit.cs`, `strength.cs`, `render.cs`) so the renders and probes reviewed are the branch's own. Record the gate results as the **baseline**; pre-existing red stands and is reported, never chased. make.cs prints only `fresh: <stage>` for a stage it skips: its last gate line is in `mech/.stamps/<stage>.log`. Where the project has `mech/tools/orient.cs`, run it once after the build and save its output as `<scratch>/orient.txt` (item 7's directory): which way up each part prints best is something no gate judges.
+3. **Build first.** Run the chain once (`dotnet run mech/tools/make.cs` where the project has it, which runs only the stale stages; else `build.cs`, `check.cs`, `fit.cs`, `strength.cs`, `render.cs`) so the renders and probes reviewed are the branch's own. Record the gate results as the **baseline**; pre-existing red stands and is reported, never chased. make.cs prints only `fresh: <stage>` for a stage it skips: its last gate line is in `mech/.stamps/<stage>.log`. Where the project has `mech/tools/orient.cs`, run it once after the build and save its output as `<scratch>/orient.txt` (item 7's directory): which way up each part prints best is something no gate judges. Where part.cs has `Snaps`, save what `fit.cs` prints as `<scratch>/fit.txt`: its warnings do not fail the gate.
 4. **Review set.** `git diff --name-only <base>`, split by surface. A printed body is "changed" when its script, part.cs, or anything it reads changed — in practice every body when part.cs changed.
 5. **Measure** — authored diff lines **+ 300 per changed printed body**:
    ```bash
@@ -31,7 +31,7 @@ The gates (`BUILD`, `DIM`, `MESH`, `FIT`, `STRENGTH` at 0, tool tests) are the f
 |---|---|---|---|---|---|---|---|---|
 | Budget | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
 
-At most **6 at once**; waves of ≤ 6, remainder last. Shard units: whole authored files (part.cs with the scripts it feeds; docs with docs) and each changed printed body (its renders and probes). When units cover the wave and K > 1, the last shard is the **seam shard**: part.cs ↔ scripts (every parameter used, no literal dimension in a script — probe-window pads aside), part.cs ↔ docs/mech.md (fits, materials, hardware, sheet), every mate in docs ↔ a clearance or sweep in part.cs, every moving part ↔ a joint, every load in docs ↔ a `LoadCase`, README's commands ↔ the tools. Fewer units than reviewers → units overlap, each reviewer given a lens (**dimensions and datasheets** / **printability and strength** / **renders and assembly** / **docs consistency**); the seam role lapses.
+At most **6 at once**; waves of ≤ 6, remainder last. Shard units: whole authored files (part.cs with the scripts it feeds; docs with docs) and each changed printed body (its renders and probes). When units cover the wave and K > 1, the last shard is the **seam shard**: part.cs ↔ scripts (every parameter used, no literal dimension in a script — probe-window pads aside), part.cs ↔ docs/mech.md (fits, materials, hardware, sheet), every mate in docs ↔ a clearance or sweep in part.cs, every moving part ↔ a joint, every clip ↔ a `Snap`, every load in docs ↔ a `LoadCase`, README's commands ↔ the tools. Fewer units than reviewers → units overlap, each reviewer given a lens (**dimensions and datasheets** / **printability and strength** / **renders and assembly** / **docs consistency**); the seam role lapses.
 
 Announce one line before spawning: budget, wave cut, anchor, reviewer identity, scratch directory.
 
@@ -58,8 +58,9 @@ Wave <w>, shard <k>/<K>. Project root: <abs path>.
 Surface: <authored files owned | body <name>: mech/build/renders/<name>-*.png, its probes in mech/build/probe-*.json | lens <dimensions and datasheets | printability and strength | renders and assembly | docs consistency> on <unit> | SEAM: cross-surface contracts>.
 Diff vs <base> (earlier waves' fixes included): <scratch>/w<w>-s<k>.diff
 Anchor: <intent | "commit messages:" + one-liners | "docs/mech.md alone" | "No anchor: skip divergence and coverage.">; docs/mech.md is read context.
-Gate baseline: <BUILD/DIM/MESH/FIT/STRENGTH counts>.
+Gate baseline: <BUILD/DIM/MESH/FIT/STRENGTH counts, SNAP where there are clips>.
 Orient report (when there is one): <scratch>/orient.txt; pictures in mech/build/orient/.
+Clip report (when there are clips): <scratch>/fit.txt; pictures mech/build/renders/<body>-snap-*.png.
 Wave log (wave > 1): <scratch>/wave-log.txt
 ```
 
@@ -69,7 +70,7 @@ Wave log (wave > 1): <scratch>/wave-log.txt
 - Then **one** rebuild:
   - With `mech/tools/make.cs`, run it. The wave ends on `make.cs -- --status` = `STALE STAGES: 0`, or on the baseline's own red stages and the stages that read their outputs alone (a failed stage keeps no stamp, so pre-existing red reads as stale, and so do those stages: `never run`, `input … gone` or `(after <stage>)`).
   - Without it, run `build.cs`, `check.cs`, `fit.cs`, `strength.cs` and `render.cs`.
-  - Where a fix changed a body's shape, loads or direction, run `orient.cs` again and replace `<scratch>/orient.txt`.
+  - Where a fix changed a body's shape, loads or direction, run `orient.cs` again and replace `<scratch>/orient.txt`; where it changed a clip, `<scratch>/fit.txt` too.
   - Either way, run `dotnet test mech/tools/tests` if tooling changed.
 - **No new red** against the baseline. A fix that cannot go green is reverted and recorded `defer — gate blocked`.
 - Nothing is committed; the sweep's new source files are intent-added so later waves see them.

@@ -41,7 +41,9 @@ Then:
   overhang past its limit; it also estimates the filament) → `fit.cs`
   (`FIT PROBLEMS: 0`: no overlap, every gap, every insertion path and joint
   checked over its whole travel, every named fit that has a use (slide,
-  snug, together) on a tight, a usual and a loose printer) →
+  snug, together) on a tight, a usual and a loose printer; and
+  `SNAP PROBLEMS: 0`: every clip measured as built and bent, for whether it
+  breaks, holds, goes in and has room to bend) →
   `strength.cs` (`STRENGTH PROBLEMS: 0`: each load `part.cs` declares, solved
   by finite elements as the part is printed: walls, infill, layers) →
   `render.cs` (PNG views for people and reviewers: print poses, the
@@ -52,8 +54,12 @@ Then:
 - **The strength answer is an estimate**, for the declared loads only.
   Published PLA test bars bore 1.1 to 1.6 times what it promised; impact,
   heat and vibration are left out (`references/strength.md`).
+- **Clips too**: how far an arm may stretch comes from makers' data sheets and
+  a published design guide, for PLA, matte PLA, PETG, PCTG, ASA, ABS and a PC
+  blend. How hard a clip is to open is left to a coupon: the usual formula
+  promised 1 to 5 times what printed ones held (`references/snaps.md`).
 - **Which way up?** `orient.cs` compares the six straight directions and
-  every flat face a part can lie on (the loads it bears, supports and the fits they touch, holes on their
+  every flat face a part can lie on (the loads and clips it bears, supports and the fits they touch, holes on their
   side) and says keep it, clearly better, or a trade, with a picture. It
   advises and never blocks (`references/orientation.md`).
 - **Two modes.** *Design* invents a part — an enclosure whose slots, seats
@@ -88,11 +94,11 @@ Then:
     ├── 3dpart-as-code/
     │   ├── SKILL.md         the map: rules, pipeline, toolchain, templates, gotchas
     │   ├── references/      kickoff, step1 … step6, reproduce mode, pcb bridge, strength, orientation,
-    │   │                    project structure, dotnet conventions, fits, make
+    │   │                    snaps, project structure, dotnet conventions, fits, make
     │   │                    (the pipeline), brief (the shared brief format)
     │   ├── templates/       copied into a project's mech/tools/ (and parts/):
     │   │     partmodel.cs   the model types: Param, Fit, Body, ExpectedDim,
-    │   │                    FitCheck, SweepCheck, Joint, LoadCase, Filament, Envelope,
+    │   │                    FitCheck, SweepCheck, Joint, Snap, LoadCase, Filament, Envelope,
     │   │                    Measurement, Board, AssemblyView, Model
     │   │     part.cs        the project's model — ships a worked example
     │   │                    (L-bracket, slip-fit pin, hole coupon)
@@ -107,8 +113,9 @@ Then:
     │   │                    pcb-as-code: dotnet run mech/tools/make.cs
     │   │     partedit.cs   find and rewrite numeric literals in part.cs
     │   │     paramsheet.cs the params.xlsx writer / reader (ClosedXML)
-    │   │     pac.py         the build123d helper (body, probes, coupons,
+    │   │     pac.py         the build123d helper (body, probes, coupons, clips,
     │   │                    export; fit and assembly stages)
+    │   │     snap.cs        the clip gate: arms measured off the mesh and bent
     │   │     fea.cs pac_fea.py   the strength gate and its solver (NGSolve)
     │   │     direction.cs orient.cs   print directions compared, on request
     │   │     parts/bracket.py   the example's geometry
@@ -116,7 +123,8 @@ Then:
     │   │     requirements.txt requirements-fea.txt   build123d, ngsolve pinned
     │   └── tests/           xUnit suite: mesh, renderer + PNG, model, gates,
     │                        and the example through the whole pipeline with
-    │                        deliberate breaks each gate must catch
+    │                        deliberate breaks each gate must catch; clipbox/, a
+    │                        second example closed with two clips
     └── 3dpart-review/         the multi-wave review sweep (its own skill)
          ├── SKILL.md
          └── references/     wave-protocol.md, zcode-wall-clock.md

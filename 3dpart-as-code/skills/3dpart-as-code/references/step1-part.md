@@ -143,6 +143,10 @@ in the parameter and the fits.
   `axis` through `at`) or slide (mm along `axis`) over the whole range, 0
   being the assembly position. One per hinge, slider, knob or latch.
 
+- `new Snap("clip-back", "lid", "case", root, tip, "-Y", hook, lead, why)`
+  — a clip: a straight arm on one body that hooks into another. One per clip
+  (`snaps.md`).
+
 ## Loads
 
 `Loads = [...]`: what holds a body, what pushes on it, how hard and for how

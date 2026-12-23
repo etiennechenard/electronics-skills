@@ -20,6 +20,7 @@
 #:include stl.cs
 #:include checks.cs
 #:include fea.cs
+#:include snap.cs
 #:include partedit.cs
 #:include paramsheet.cs
 
@@ -111,6 +112,7 @@ int Generate()
         ("DIM", [.. Gates.Dims(m, probes), .. Gates.Sources(m)]),
         ("MESH", Gates.Meshes(m, l, probes, [])),
         ("FIT", Gates.Fit(m, l)),
+        ("SNAP", Snaps.SnapGate.Check(m, l)),
         ("STRENGTH", Fea.Strength.Check(m, l)),
     ]);
     if (result.Problems.Count > 0)

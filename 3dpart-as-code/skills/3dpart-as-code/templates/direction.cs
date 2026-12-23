@@ -53,13 +53,16 @@ public sealed record Lying(string Name, bool Hole, string How, string? Fit, bool
     public bool Matters => Fit is not null || Critical;
 }
 
-/// The weakest load in one direction: how many times over it is borne, and
+/// The weakest load, or clip, in one direction: how many times over it is borne, and
 /// that as a share of what is asked (1: just enough). Asked: the load's MinFactor.
 public sealed record Bears(string Load, double Factor, double Asked, double Spare, Verdict Verdict, bool Settled)
 {
     /// Past this share the solver stops refining, so the figure is only a
     /// floor, and more of it is worth nothing.
     public const double Plenty = 2;
+
+    /// A clip counts like a load: borne while its arm stretches less than it may.
+    public static Bears Clip(string name, double spare) => new($"clip {name}", spare, 1, spare, spare >= 1 ? Verdict.Holds : Verdict.Weak, true);
 
     internal double Counts => Math.Min(Spare, Plenty);
 }
@@ -496,11 +499,18 @@ public static class Strengths
 
     /// The looks (today's first) with their strength, and the advice on them.
     /// `solve` takes cases to results, null for one that failed: no other
-    /// direction is recommended when its strength cannot be found.
+    /// direction is recommended when its strength cannot be found. `clips` is
+    /// how the body's weakest clip bears a direction, null without any: one
+    /// that breaks settles that direction, and the solver is not asked.
     public static (List<Look> Looks, Advice Advice) Advise(DirectionRules rules, IReadOnlyList<LoadCase> loads, IReadOnlyList<Look> looks,
-        Func<Way, LoadCase, Case> of, Func<IReadOnlyList<Case>, Result?[]> solve)
+        Func<Way, LoadCase, Case> of, Func<IReadOnlyList<Case>, Result?[]> solve, Func<Way, Bears?>? clips = null)
     {
         var all = looks.ToList();
+        for (var i = 0; i < all.Count; i++)
+            if (all[i].Dropped is null && clips?.Invoke(all[i].Way) is { } clip && (loads.Count == 0 || clip.Verdict == Verdict.Weak))
+                all[i] = all[i] with { Bears = clip };
+        if (loads.Count == 0)
+            return (all, Compare.Advise(all[0], all, rules));
         void Solve(IEnumerable<Way> ways)
         {
             // one of each pair of opposites
@@ -515,12 +525,12 @@ public static class Strengths
                 var each = Enumerable.Range(n * loads.Count, loads.Count).Select(i => (Case: cases[i], Result: results[i])).ToList();
                 var bears = each.All(e => e.Result is not null) ? Worst(each.Select(e => (e.Case, e.Result!))) : null;
                 for (var i = 0; i < all.Count; i++)
-                    if (all[i].Dropped is null && Alike(all[i].Way, once[n]))
-                        all[i] = all[i] with { Bears = bears, Unsolved = bears is null };
+                    if (all[i].Dropped is null && all[i].Bears is null && Alike(all[i].Way, once[n]))
+                        all[i] = all[i] with { Bears = bears is null ? null : Worst(clips?.Invoke(all[i].Way) is { } clip ? [bears, clip] : [bears]), Unsolved = bears is null };
             }
         }
 
-        if (all[0].Dropped is null)
+        if (all[0].Dropped is null && all[0].Bears is null)
             Solve([all[0].Way]);
         if (all[0].Bears is not { Verdict: Verdict.Holds, Settled: true, Spare: >= Bears.Plenty })
         {
@@ -547,8 +557,11 @@ public static class Strengths
             var verdict = e.Result.Judge(e.Case).Verdict;
             return new Bears(e.Case.Name, factor, e.Case.MinFactor, spare, verdict, verdict != Verdict.Unsettled && e.Result.Peak.Settled && e.Result.Buckling.Settled);
         }).ToList();
-        return all.OrderBy(b => b.Verdict switch { Verdict.Weak => 0, Verdict.Unsettled => 1, _ => 2 }).ThenBy(b => b.Spare).First();
+        return Worst(all);
     }
+
+    static Bears Worst(IEnumerable<Bears> all) =>
+        all.OrderBy(b => b.Verdict switch { Verdict.Weak => 0, Verdict.Unsettled => 1, _ => 2 }).ThenBy(b => b.Spare).First();
 
     /// The solver, with what it found before: here, and in strength.cs's file.
     public static Func<IReadOnlyList<Case>, Result?[]> Kept(Layout l, Func<string> python, Action<string> say) => cases =>
@@ -628,7 +641,7 @@ public static class Report
             _ => $"  keep it: nothing beats {best.Name}",
         });
         if (advice.Answer == Answer.Trade && advice.Now.Bears?.Verdict == Verdict.Holds)
-            lines.Add($"  every load is borne today, so {study.Now.Name} is fine to keep");
+            lines.Add($"  everything is borne today, so {study.Now.Name} is fine to keep");
 
         foreach (var x in new[] { advice.Now, advice.Best }.Distinct().Where(x => x.Dropped is null))
         {

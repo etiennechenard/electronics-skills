@@ -31,8 +31,8 @@ boards/) and the views' cut bodies (asm/views/<view>/<body>.stl).
 
 The fit stage runs this file directly:
   python pac.py fit --params build/params.json --out build
-reads every <body>.step the clearances, sweeps and joints name and writes
-fit.json.
+reads every <body>.step the clearances, sweeps, joints and clips name and
+writes fit.json. Clips come in --snaps: where fit.cs found each arm and hook.
 """
 
 import argparse
@@ -42,8 +42,8 @@ import math
 import pathlib
 import sys
 
-from build123d import (Axis, Box, Compound, GeomType, Location, Pos, Vector, Vertex, export_step,
-                       export_stl, import_step as _import_step)
+from build123d import (Axis, Box, Compound, GeomType, Line, Location, Plane, Pos, ThreePointArc, Vector, Vertex,
+                       export_step, export_stl, extrude, import_step as _import_step, make_face)
 from OCP.BRepTools import BRepTools
 from OCP.gp import gp_Trsf
 
@@ -204,6 +204,54 @@ def coupon(name, shape, lo, hi):
     if len(piece.solids()) != 1:
         raise PacError(f"coupon '{name}': the region cuts {len(piece.solids())} solids, not 1")
     return body(name, piece.solids()[0])
+
+
+def clip(root, tip, bends, width, thick, hook, lead, rounding, gap, rest):
+    """A clip and the pocket it hooks into: (arm, pocket). Fuse the arm to the
+    body that bends, cut the pocket from the one that is caught. Root, tip,
+    bends, hook and lead are those of the Snap in part.cs: root and tip lie on
+    the arm's flat face, the hook's side, in the middle of its width, and root
+    on the surface the arm grows from.
+
+    thick: the arm's thickness (at the root, at the hook); a taper to about
+    half lets it bend 1.6 times as far. rounding: the radius at the root, on
+    both faces. gap: the fit's gap, all round the hook and between the arm and
+    the wall. rest: how far below its catch the hook sits when closed.
+
+    The pocket also clears the rounding at the root, so the wall may start
+    level with it. The hook tapers to nothing at its end: no slope is needed
+    on the wall."""
+    root, tip, b = Vector(*root), Vector(*tip), Vector(*_AXIS[bends])
+    along = tip - root
+    length = along.length
+    t0, t1 = thick
+    if abs(along.dot(b)) > 0.26 * length:
+        raise PacError(f"clip at {_t(root)}: must bend across the line from root to tip, not along it ({bends})")
+    if not (length > 2 * rounding and hook > 0 and 0 < lead < 90 and t0 >= t1 > 0):
+        raise PacError(f"clip at {_t(root)}: needs a length over twice the rounding, a hook, a lead under 90 degrees, and an arm that does not thicken towards its hook")
+    a = along.normalized()
+    b = (b - a * b.dot(a)).normalized()            # an arm that leans bends square to itself
+    at = Plane(root, x_dir=a, z_dir=a.cross(b))    # its y runs the way the arm bends
+    flat = hook / 4                                # the hook's top, so its corner is not a knife edge
+    end = length + flat + hook / math.tan(math.radians(lead))
+    r, c = rounding, rounding * (1 - math.sqrt(0.5))
+    back = t0 + (t1 - t0) * r / length             # the back face where its rounding ends
+    pts = [(r, 0), (length, 0), (length, -hook), (length + flat, -hook), (end, 0), (end, t1), (length, t1), (r, back)]
+    edges = [Line(p, q) for p, q in zip(pts, pts[1:])]
+    if r > 0:
+        edges += [ThreePointArc((r, back), (c, back + c), (0, back + r)), Line((0, back + r), (0, -r)),
+                  ThreePointArc((0, -r), (c, -c), (r, 0))]
+    else:
+        edges.append(Line(pts[-1], pts[0]))
+    arm = at * extrude(make_face(edges), width / 2, both=True)
+
+    def cut(x0, x1, deep):
+        return Pos((x0 + x1) / 2, -deep / 2, 0) * Box(x1 - x0, deep, width + 2 * gap)
+
+    pocket = cut(length - rest, end + gap, hook + gap)
+    if r > 0:
+        pocket += cut(0, r + gap, r + gap)
+    return arm, at * pocket
 
 
 def import_step(path):
@@ -458,10 +506,16 @@ def _joint_motion(j, moving):
     return (lambda u: moving.rotate(axis, u)), (lambda u, v: far * math.radians(abs(v - u)))
 
 
-def fit(params_path, out):
+def _placed_box(b):
+    """A box from its centre, its x and z axes and its size."""
+    return Location(Plane(tuple(b["at"]), x_dir=tuple(b["x"]), z_dir=tuple(b["z"]))) * Box(*b["size"])
+
+
+def fit(params_path, out, snaps_path=None):
     data = json.loads(pathlib.Path(params_path).read_text(encoding="utf-8"))
     out = pathlib.Path(out)
-    cache = {}
+    snaps = json.loads(pathlib.Path(snaps_path).read_text(encoding="utf-8")) if snaps_path else []
+    cache, unhooked = {}, {}
 
     def shape(n):
         if n not in cache:
@@ -471,17 +525,31 @@ def fit(params_path, out):
             cache[n] = _import_step(str(f))
         return cache[n]
 
-    res = {"clearances": [], "sweeps": [], "joints": []}
+    def moving_past(n, other):
+        """Body n as it travels past `other`: without the hooks that bend out
+        of that body's way (snap.cs checks that they can)."""
+        if (n, other) not in unhooked:
+            s = shape(n)
+            for k in snaps:
+                if (k["arm"], k["catch"]) == (n, other):
+                    s = s - _placed_box(k["hook_box"])
+                    print(f"{n} vs {other}: moved without the hook of {k['name']}, which bends aside")
+            unhooked[n, other] = s
+        return unhooked[n, other]
+
+    res = {"clearances": [], "sweeps": [], "joints": [], "snaps": []}
+    for k in snaps:
+        ov = _overlap(shape(k["arm"]) & _placed_box(k["arm_box"]), shape(k["catch"]))
+        res["snaps"].append({"name": k["name"], "key": k["key"], "overlap": ov})
     for c in data["clearances"]:
         g, ov = _gap(shape(c["a"]), shape(c["b"]))
         res["clearances"].append({"a": c["a"], "b": c["b"], "gap": g, "overlap": ov})
         print(f"clearance {c['a']}/{c['b']}: gap {g:.3f} mm, overlap {ov:.3f} mm3")
     for s in data["sweeps"]:
-        mv = shape(s["moving"])
         fx, fy, fz = s["from"]
         length = math.sqrt(fx * fx + fy * fy + fz * fz)
         for a in s["against"]:
-            fixed = shape(a)
+            mv, fixed = moving_past(s["moving"], a), moving_past(a, s["moving"])
             r = _travel(lambda t: _clearance(Pos(fx * (1 - t), fy * (1 - t), fz * (1 - t)) * mv, fixed),
                         [i / s["steps"] for i in range(s["steps"] + 1)],
                         lambda t, w: length * abs(w - t), s["min_gap"])
@@ -494,9 +562,9 @@ def fit(params_path, out):
         start = sorted({0.0, *(lo + (hi - lo) * i / 24 for i in range(25))}, key=abs)
         unit = "deg" if j["kind"] == "turn" else "mm"
         for name in j["moving"]:
-            place, reach = _joint_motion(j, shape(name))
             for a in j["against"]:
-                fixed = shape(a)
+                place, reach = _joint_motion(j, moving_past(name, a))
+                fixed = moving_past(a, name)
                 r = _travel(lambda u: _clearance(place(u), fixed), start, reach, j["min_gap"])
                 res["joints"].append({"joint": j["name"], "moving": name, "against": a, **r})
                 print(f"joint {j['name']}, {name} vs {a}: {r['result']}, {r['positions']} positions; "
@@ -584,8 +652,9 @@ if __name__ == "__main__":
     ap.add_argument("stage", choices=["fit", "assembly"])
     ap.add_argument("--params", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--snaps")
     a = ap.parse_args()
     try:
-        (fit if a.stage == "fit" else assembly)(a.params, a.out)
+        fit(a.params, a.out, a.snaps) if a.stage == "fit" else assembly(a.params, a.out)
     except PacError as e:
         _fail(str(e))

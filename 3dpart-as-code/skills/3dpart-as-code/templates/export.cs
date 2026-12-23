@@ -1,7 +1,7 @@
 // Export the deliverables to out/: the STL and STEP of every printed body
 // (parts and coupons), assembly.step, the renders, and manifest.json
 // (sha256, size, print-orientation size, volume per file). Re-runs the DIM,
-// MESH, FIT and STRENGTH gates from the build's own files and refuses anything stale
+// MESH, FIT, SNAP and STRENGTH gates from the build's own files and refuses anything stale
 // or dirty — out/ only ever holds a clean build. A params.xlsx holding
 // edits that were never pulled into part.cs refuses too.
 //
@@ -19,6 +19,7 @@
 #:include stl.cs
 #:include checks.cs
 #:include fea.cs
+#:include snap.cs
 #:include partedit.cs
 #:include paramsheet.cs
 
@@ -47,6 +48,7 @@ if (problems.Count == 0)
     problems.AddRange(Gates.Dims(m, probes).Concat(Gates.Sources(m)).Select(p => $"DIM {p}"));
     problems.AddRange(Gates.Meshes(m, l, probes, []).Select(p => $"MESH {p}"));
     problems.AddRange(Gates.Fit(m, l).Select(p => $"FIT {p}"));
+    problems.AddRange(Snaps.SnapGate.Check(m, l).Select(p => $"SNAP {p}"));
     problems.AddRange(Fea.Strength.Check(m, l).Select(p => $"STRENGTH {p}"));
 }
 // Windows pipes default to the OEM code page; keep the console text ASCII.

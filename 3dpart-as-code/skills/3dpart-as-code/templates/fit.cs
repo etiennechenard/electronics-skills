@@ -1,22 +1,27 @@
 // The FIT gate: pac.py measures every declared clearance, insertion sweep
 // and joint on the built STEPs (build/fit.json); each must show no overlap
 // and at least its gap. Each clearance that names its fit is also judged on
-// a tight, a usual and a loose printer. Refuses to judge a stale build.
+// a tight, a usual and a loose printer, and each clip on whether it breaks,
+// goes in, holds and has room to bend (SNAP PROBLEMS, printed first and only
+// when part.cs has Snaps). Refuses to judge a stale build.
 //
 //   dotnet run mech/tools/fit.cs [-- --mech <dir>]
 
 #:sdk Microsoft.NET.Sdk
 #:property TargetFramework=net10.0
 #:property NoWarn=CA2266
+#:property Optimize=true
 #:include partmodel.cs
 #:include part.cs
 #:include mech.cs
 #:include stl.cs
 #:include checks.cs
+#:include snap.cs
 
 using Checks;
 using Mech;
 using Part;
+using Snaps;
 
 var l = Layout.Here(args);
 var m = PartDesign.Model;
@@ -36,9 +41,10 @@ if (!m.HasFitChecks)
     Console.WriteLine($"{m.Name}: no clearances, sweeps or joints declared");
     return Gates.Report("FIT", []);
 }
+var request = SnapGate.Request(m, l);
 try
 {
-    var r = Python.Fit(l, Python.Find(l));
+    var r = Python.Fit(l, Python.Find(l), request);
     Console.Write(r.Stdout);
     if (r.Rc != 0)
     {
@@ -55,4 +61,15 @@ var printed = new List<string>();
 Gates.PrintedFits(m, printed);
 foreach (var line in printed)
     Console.WriteLine(line);
-return Gates.Report("FIT", Gates.Fit(m, l)) > 0 ? 1 : 0;
+var clips = 0;
+if (m.Snaps.Count > 0)
+{
+    var found = new List<string>();
+    var bad = SnapGate.Check(m, l, found);
+    foreach (var line in found)
+        Console.WriteLine(line);
+    Console.WriteLine(SnapGate.Estimate);
+    clips = Gates.Report("SNAP", bad);
+}
+// make.cs reads the exit code before the FIT line, so a clip fails this stage too
+return Gates.Report("FIT", Gates.Fit(m, l)) + clips > 0 ? 1 : 0;

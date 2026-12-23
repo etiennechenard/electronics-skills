@@ -18,6 +18,7 @@
 #:include stl.cs
 #:include checks.cs
 #:include fea.cs
+#:include snap.cs
 #:include direction.cs
 #:include raster.cs
 
@@ -29,6 +30,7 @@ using Mesh;
 using Part;
 using PartModel;
 using Raster;
+using Snaps;
 
 var l = Layout.Here(args);
 var m = PartDesign.Model;
@@ -51,12 +53,14 @@ foreach (var b in parts.Where(b => asked.Count == 0 || asked.Contains(b.Name)))
     var study = Study.Load(m, l, b);
     var looks = study.Ways().Select(study.See).ToList();
     var loads = m.Loads.Where(c => c.Body == b.Name).ToList();
+    var clips = m.Snaps.Any(s => s.Arm == b.Name) ? SnapGate.Stretches(m, b.Name, Mesh.Stl.Load(l.AsmStl(b.Name))) : [];
+    Bears? Clips(Way w) => clips.Select(c => Bears.Clip(c.Name, c.Limit(w.Up) / c.Stretch)).MinBy(x => x.Spare);
     Advice? advice = null;
-    if (loads.Count > 0)
+    if (loads.Count + clips.Count > 0)
         try
         {
             (looks, advice) = Strengths.Advise(m.Directions, loads, looks, (w, c) => Strength.Of(m, c, (w.Up.X, w.Up.Y, w.Up.Z)),
-                Strengths.Kept(l, () => Python.EnsureFea(l), Console.WriteLine));
+                Strengths.Kept(l, () => Python.EnsureFea(l), Console.WriteLine), Clips);
         }
         catch (Exception e) when (e is InvalidOperationException or FileNotFoundException or System.ComponentModel.Win32Exception)
         {
@@ -66,7 +70,7 @@ foreach (var b in parts.Where(b => asked.Count == 0 || asked.Contains(b.Name)))
     foreach (var line in Report.Lines(study, looks, advice, m))
         Console.WriteLine(line);
     if (loads.Count == 0)
-        Console.WriteLine("  no load on it in part.cs, so compared without its strength");
+        Console.WriteLine(clips.Count > 0 ? "  no load on it in part.cs, so \"bears\" is about its clips only" : "  no load on it in part.cs, so compared without its strength");
 
     var s = new Scene();
     var right = Scene.Camera(View.Iso).Right;

@@ -34,7 +34,8 @@ Ask the user, record the answers in `docs/mech.md`. Pin down, in this order:
    loads, which the brief has no line for, so always ask: what pushes or
    pulls on it, how hard (a weight in kg will do), for how long (a moment, or
    weeks), and what happens if it breaks. Each steady one becomes a `LoadCase`
-   (`strength.md`); impacts and snaps that flex are noted, no gate judges them.
+   (`strength.md`); impacts are noted, no gate judges them. What clips shut,
+   and how often it is opened, becomes a `Snap` (`snaps.md`).
 3. **Mates.** Everything it touches: boards (pcb-as-code →
    `pcb-bridge.md`), screws and inserts (size, type), other printed parts,
    bought parts with a datasheet drawing. Each mate becomes a fit or a
@@ -67,7 +68,7 @@ Create the layout (see `project-structure.md`), then:
     `mech/tools/tests/example/` (the csproj never compiles that folder).
   A file already in place (a re-run after an interruption) is the
   project's: keep it and copy only the missing ones.
-- **Rewrite the csproj for the project's layout.** It compiles the eleven
+- **Rewrite the csproj for the project's layout.** It compiles the
   libraries by relative path, `..\templates\<name>.cs` in the plugin; in
   `mech/tools/tests/` they become `..\partmodel.cs`, `..\part.cs`, and so
   on. Never a bare `..\*.cs` glob: it would also compile the entry files'

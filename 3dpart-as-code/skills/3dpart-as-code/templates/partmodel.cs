@@ -100,9 +100,26 @@ public sealed record DirectionRules(double Bridge = 5, double AlikeCm3 = 0.2, do
 /// weeks leaves it LastingShare of its strength and LastingStiffness of its
 /// stiffness. CriticalMm is the length L of the theory of critical distances,
 /// (toughness / strength)^2 / pi: how small a notch it does not feel.
+/// Yield is the stretch, a share of the length, at which it starts to give,
+/// and Friction its own against itself; both are for clips (Snap) only.
 /// Say in Source where the figures are from.
 public sealed record Filament(string Name, double E, double InPlane, double Layers, double LastingShare,
-    double LastingStiffness, double CriticalMm, string Source, double Nu = 0.35);
+    double LastingStiffness, double CriticalMm, string Source, double Nu = 0.35, double? Yield = null, double Friction = 0.4)
+{
+    /// Without a Yield, strength over stiffness: a real one is never less.
+    public double GivesAt => Yield ?? InPlane / E;
+
+    /// The most a clip's arm may stretch: 70% of where the plastic gives, and
+    /// 60% of that when it is opened again and again (Bayer, "Snap-Fit Joints
+    /// for Plastics", for plastics with a yield point). `across` is how much of
+    /// the arm's length runs across the layers, 0 to 1 (the sine of its angle
+    /// to them): all of it leaves Layers / InPlane of the limit.
+    public double MaxStretch(bool reuse, double across)
+    {
+        var s = across * across;
+        return 0.7 * GivesAt * (reuse ? 0.6 : 1) / (1 - s + s * Math.Max(1, InPlane / Layers));
+    }
+}
 
 /// Starting figures, for a filament nobody has measured: round ones, near what
 /// Source found or, where brands spread, below it. Brands differ by a factor
@@ -113,12 +130,27 @@ public static class Filaments
 {
     public static readonly Filament Pla = new("PLA", 3000, 40, 20, 0.2, 0.5, 2.4,
         "Ahmed & Susmel 2017/2018 (E 3479, 42.9 MPa, L 2.4 mm); jmmp10010021 (matte PLA: upright bars bear 0.52 of flat ones); "
-        + "Waseem 2020 (breaks in hours at 15 MPa); lasting figures are an estimate");
+        + "Waseem 2020 (breaks in hours at 15 MPa); lasting figures are an estimate; yield: Prusament PLA data sheet (2.9%)", Yield: 0.029);
     /// Chalk-filled, about half as strong.
     public static readonly Filament MattePla = new("matte PLA", 1880, 21, 12, 0.2, 0.5, 2.4,
-        "Polymaker PolyTerra data sheet V5 (E 1882, 20.9 MPa) and product page (12.2 MPa between layers); lasting figures and L are PLA's");
+        "Polymaker PolyTerra data sheet V5 (E 1882, 20.9 MPa) and product page (12.2 MPa between layers); lasting figures and L are PLA's; "
+        + "yield: Bambu PLA Matte data sheet, bending strength over stiffness (53 / 2360 MPa)", Yield: 0.022);
     public static readonly Filament Petg = new("PETG", 1700, 35, 15, 0.2, 0.5, 2.4,
-        "Prusament PETG V0 data sheet (1.7 GPa, 39 MPa, 16.4 MPa between layers); lasting figures and L are PLA's, none published");
+        "Prusament PETG V0 data sheet (1.7 GPa, 39 MPa, 16.4 MPa between layers; yield 5.1%); lasting figures and L are PLA's, none published", Yield: 0.051);
+    /// Tougher than PETG, and its layers hold better.
+    public static readonly Filament Pctg = new("PCTG", 1700, 43, 24, 0.2, 0.5, 2.4,
+        "Ultrafuse Z PCTG data sheet, printed bars (46 MPa, 24 MPa between layers); Extrudr PCTG data sheet (43 MPa, 1650 MPa in bending, yield 4.3%); "
+        + "Fiberlogy (yield 4%); lasting figures and L are PLA's, none published", Yield: 0.04);
+    /// For outdoors; its layers hold poorly.
+    public static readonly Filament Asa = new("ASA", 1600, 38, 11, 0.2, 0.5, 2.4,
+        "Prusament ASA data sheet (1.6 GPa, 42 MPa, 11 MPa between layers, yield 3.4%); Polymaker (38.6 MPa); lasting figures and L are PLA's, none published", Yield: 0.034);
+    public static readonly Filament Abs = new("ABS", 2100, 30, 15, 0.2, 0.5, 2.4,
+        "Manan & Zahid 2025 (2174 MPa, 29.6 MPa); between layers half of that, well below Polymaker's 29.7 and Bambu's 32 MPa, which only a hot, closed printer reaches; "
+        + "yield: PolyLite ABS data sheet, bending strength over stiffness (56.2 / 2127 MPa); lasting figures and L are PLA's, none published", Yield: 0.026);
+    public static readonly Filament PcBlend = new("PC Blend", 1900, 60, 21, 0.2, 0.5, 2.4,
+        "Prusament PC Blend data sheet (1.9 GPa, 63 MPa, 21 MPa between layers, yield 5.8%); lasting figures and L are PLA's, none published", Yield: 0.058);
+
+    public static readonly IReadOnlyList<Filament> All = [Pla, MattePla, Petg, Pctg, Asa, Abs, PcBlend];
 }
 
 /// A face that is held: a point on it, or in a hole for its wall, and the
@@ -143,6 +175,21 @@ public sealed record Push((double X, double Y, double Z) At, (double X, double Y
 /// changes with the mesh; without it that is a problem.
 public sealed record LoadCase(string Name, string Body, Hold[] Hold, Push[] Push, string Why, bool Lasting = false,
     double MinFactor = 2, double MinBuckling = 3, double? MaxMove = null, Filament? Filament = null, bool AllowUnsettled = false);
+
+/// A clip: a straight arm on body Arm that bends aside, hooks over Catch and
+/// springs back. fit.cs measures the arm (length, thickness, width) on the
+/// built part and judges whether it breaks, goes in, holds, has room to
+/// bend and is at rest once closed. Root and Tip are points on the arm, in assembly coordinates and
+/// closed: where it leaves its body, and where the hook starts. Bends is the
+/// way it moves aside, away from the hook. Hook is how far the hook stands
+/// out (mm), Lead the slope it goes in with, in degrees from the arm: 25 to 35
+/// is usual. Fit is the play between the arm and its catch. Reuse false for
+/// one that is closed once and never opened. It must go in with MaxPush (N, a
+/// finger's comfortable most), and keep MinGrip (mm) of its hook over the
+/// catch with all the play on one side. Filament, if it is not the model's.
+public sealed record Snap(string Name, string Arm, string Catch, (double X, double Y, double Z) Root,
+    (double X, double Y, double Z) Tip, string Bends, double Hook, double Lead, string Why, string Fit = "slip",
+    bool Reuse = true, double MaxPush = 40, double MinGrip = 0.4, Filament? Filament = null);
 
 /// A KiCad board shown in place, with its parts' 3D models, in the assembly
 /// renders and assembly.step. Display only: it is never fit-checked (KiCad's
@@ -244,12 +291,13 @@ public sealed class Model
     public IReadOnlyList<FitCheck> Clearances { get; init; } = [];
     public IReadOnlyList<SweepCheck> Sweeps { get; init; } = [];
     public IReadOnlyList<Joint> Joints { get; init; } = [];
+    public IReadOnlyList<Snap> Snaps { get; init; } = [];
     /// The printer the named fits are judged on.
     public PrinterError Printer { get; init; } = PrinterError.Fdm;
     public IReadOnlyList<ThinOk> ThinSpots { get; init; } = [];
     public PrintEstimate? Estimate { get; init; }
     public DirectionRules Directions { get; init; } = new();
-    /// What the printed bodies are made of; needed with Loads.
+    /// What the printed bodies are made of; needed with Loads and Snaps.
     public Filament? Filament { get; init; }
     public IReadOnlyList<LoadCase> Loads { get; init; } = [];
     public IReadOnlyList<Measurement> Measurements { get; init; } = [];
@@ -262,7 +310,7 @@ public sealed class Model
     public IReadOnlyList<AssemblyView> Views { get; init; } = [];
 
     /// Whether pac.py's fit stage has anything to measure.
-    public bool HasFitChecks => Clearances.Count > 0 || Sweeps.Count > 0 || Joints.Count > 0;
+    public bool HasFitChecks => Clearances.Count > 0 || Sweeps.Count > 0 || Joints.Count > 0 || Snaps.Count > 0;
 
     /// Inputs plus every board file.
     public IEnumerable<string> AllInputs => Inputs.Concat(Boards.Select(b => b.Pcb)).Distinct();
@@ -401,6 +449,41 @@ public sealed class Model
             else if (!(f.E > 0 && f.InPlane > 0 && f.Layers > 0 && f.CriticalMm >= 0 && f.Nu is > 0 and < 0.5
                        && f.LastingShare is > 0 and <= 1 && f.LastingStiffness is > 0 and <= 1))
                 Bad($"filament '{f.Name}': the strengths and stiffness must be positive, the lasting shares 0 to 1, Nu under 0.5");
+        }
+        Dups("snap", Snaps.Select(s => s.Name));
+        foreach (var s in Snaps)
+        {
+            void Bad(string what) => bad.Add($"snap '{s.Name}': {what}");
+            if (!IsFileName(s.Name))
+                Bad("names are letters, digits, - and _ (they become file names)");
+            foreach (var n in new[] { s.Arm, s.Catch }.Where(n => !names.Contains(n)))
+                Bad($"no body '{n}'");
+            if (s.Arm == s.Catch)
+                Bad("the arm and its catch are the same body");
+            if (Bodies.FirstOrDefault(b => b.Name == s.Arm) is { Printed: false })
+                Bad($"'{s.Arm}' is not printed, so nothing is known of its plastic");
+            if (string.IsNullOrWhiteSpace(s.Why))
+                Bad("no reason given (what it holds, how often it is opened)");
+            if (!(s.Hook > 0))
+                Bad("the hook must stand out");
+            if (!(s.Lead is > 0 and < 90))
+                Bad("the lead is an angle from the arm, over 0 and under 90 degrees");
+            if (!(s.MaxPush > 0 && s.MinGrip > 0))
+                Bad("MaxPush and MinGrip must be positive");
+            if (Fits.All(f => f.Name != s.Fit))
+                Bad($"no fit '{s.Fit}'");
+            var (x, y, z) = (s.Tip.X - s.Root.X, s.Tip.Y - s.Root.Y, s.Tip.Z - s.Root.Z);
+            var length = Math.Sqrt(x * x + y * y + z * z);
+            if (!(length > 0))
+                Bad("Root and Tip are the same point");
+            else if (!Ups.Contains(s.Bends))
+                Bad($"bends '{s.Bends}' is not one of {string.Join(" ", Ups)}");
+            else if (Board.Axis(s.Bends) is var b && Math.Abs(x * b.X + y * b.Y + z * b.Z) / length > 0.26)
+                Bad($"the arm runs from Root to Tip, and must bend across that, not along it ({s.Bends})");
+            if ((s.Filament ?? Filament) is not { } f)
+                Bad("no filament (the model's Filament, or the snap's own)");
+            else if (!(f.E > 0 && f.InPlane > 0 && f.Layers > 0 && f.Friction is >= 0 and < 1.5 && f.Yield is null or > 0 and < 0.2))
+                Bad($"filament '{f.Name}': the strengths and stiffness must be positive, Yield a share of the length (0.029 is 2.9%), Friction 0 to 1.5");
         }
         Dups("board", Boards.Select(b => b.Name));
         foreach (var b in Boards)

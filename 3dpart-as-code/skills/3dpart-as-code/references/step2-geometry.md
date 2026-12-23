@@ -51,6 +51,7 @@ pac.finish()                                               # validate, export, w
 | `pac.probe_extent(name, shape, axis, lo, hi)` | extent along `axis` of the material inside the box lo..hi |
 | `pac.region(lo, hi)` | that box, for your own booleans |
 | `pac.coupon(name, shape, lo, hi)` | register the slice of `shape` inside lo..hi as a coupon body |
+| `pac.clip(root, tip, bends, width, thick, hook, lead, rounding, gap, rest)` | a snap-fit arm and the pocket for its hook, to fuse and to cut (`snaps.md`) |
 | `pac.import_step(path)` | a reference body from a STEP file |
 | `pac.finish()` | validate, export, write `probe-<script>.json` |
 

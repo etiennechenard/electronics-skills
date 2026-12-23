@@ -82,17 +82,17 @@ support: it sags or comes out rough, by a few tenths.
 - **Let something bend**: a slit wall, a finger, a thin leaf. A few tenths
   of printer difference then change the force a little, instead of
   deciding between "falls out" and "does not go in".
-- **A catch holds only by what is left** when all the play is taken up on
-  the loose printer. Overlap minus that play is the real hold: check it.
-- **Plastic kept bent relaxes**: expect about half the force after some
-  time. Design a catch to be at rest once closed.
-- **Stretch**, for something flexed again and again, along the layers: PLA
-  under about 1.5 %, PETG under about 2.5 %. Across the layers, about half
-  that: print a snap arm lying down.
+- **A clip** is a straight arm with a hook: declare it in `Snaps` and `fit.cs`
+  judges whether it breaks, holds, goes in and has room to bend
+  (`snaps.md`, with the limits per plastic).
+- **Any other catch** (a leaf, a ring, a finger that curves) no gate judges.
+  It holds only by what is left when all the play is taken up on the loose
+  printer; it must be at rest once closed, since plastic kept bent goes
+  slack; and it may stretch no further than an arm.
 - **A finger pushes** 10 to 40 N comfortably.
 
 ## Not covered
 
 Shrinkage over a long part, and resin and SLS printers. Whether the part is
-strong enough is the STRENGTH gate's question (`strength.md`); a snap arm
-bent on purpose is judged by the stretch above, not by it.
+strong enough is the STRENGTH gate's question (`strength.md`); a clip bent on
+purpose is the SNAP gate's (`snaps.md`), not that one's.

@@ -25,7 +25,7 @@
   holding a sheet problem (`SHEET <problem>`, for example a conflict because
   part.cs changed since the sheet was made), which pull refuses too: fix the
   cell, or delete the sheet to discard it;
-- any DIM, MESH or FIT problem, re-checked from the build's own files;
+- any DIM, MESH, FIT or SNAP problem, re-checked from the build's own files;
 - a declared load that is weak, or not solved for this very solid, load and
   print setting.
 
