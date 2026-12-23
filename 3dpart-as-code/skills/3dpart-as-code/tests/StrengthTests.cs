@@ -1,5 +1,6 @@
 using Fea;
 using Mech;
+using PartModel;
 using Xunit;
 using static Part3dAsCode.Tests.TestMeshes;
 
@@ -26,9 +27,9 @@ public class StrengthTests : IDisposable
 
     static Case Of(string name, string solid, Hold[] hold, Push push) => new(name, solid + ".step", Plastic, hold, [push]);
 
-    static Result Measured(double peak = 10, double rim = 10, double move = 0.1, double buckling = double.PositiveInfinity,
-        bool peakSettled = true, bool rimSettled = true, bool moveSettled = true, bool bucklingSettled = true) =>
-        new("x", new(peak, "(1, 2, 3)", peakSettled), new(rim, "(4, 5, 6)", rimSettled), new(move, "(7, 8, 9)", moveSettled),
+    static Result Measured(double peak = 10, double move = 0.1, double buckling = double.PositiveInfinity,
+        bool peakSettled = true, bool moveSettled = true, bool bucklingSettled = true) =>
+        new("x", new(peak, "(1, 2, 3)", peakSettled), new(move, "(7, 8, 9)", moveSettled),
             new(buckling, "", bucklingSettled), [], 0);
 
     static readonly Case Limits = Of("x", "x", [], Force(0, 0, 0, 1, 0, 0)) with { MaxMove = 0.5 };
@@ -44,23 +45,24 @@ public class StrengthTests : IDisposable
             Assert.All(why.Zip(reasons), p => Assert.Contains(p.First, p.Second));
         }
         Is(Verdict.Holds, Measured());
-        Is(Verdict.Holds, Measured(peak: 25, rim: 25, move: 0.5, buckling: 3));      // each limit exactly
+        Is(Verdict.Holds, Measured(peak: 25, move: 0.5));      // the limits exactly
+        Is(Verdict.Holds, Measured(buckling: 3));
         Is(Verdict.Weak, Measured(peak: 26), "stress factor 1.92 under 2 at (1, 2, 3)");
-        Is(Verdict.Weak, Measured(rim: 26), "stress factor 1.92 under 2 at a hold's rim, (4, 5, 6)");
         Is(Verdict.Weak, Measured(move: 0.6), "moves 0.60 mm, over 0.5, at (7, 8, 9)");
         Is(Verdict.Weak, Measured(buckling: 2.5), "buckles at 2.50 times the load, under 3");
         Is(Verdict.Unsettled, Measured(peakSettled: false), "the stress at (1, 2, 3) has not settled");
-        Is(Verdict.Unsettled, Measured(rimSettled: false), "hold's rim, (4, 5, 6), has not settled");
         Is(Verdict.Unsettled, Measured(moveSettled: false), "the movement at (7, 8, 9) has not settled");
         Is(Verdict.Unsettled, Measured(bucklingSettled: false), "the buckling factor has not settled");
         // a miss that settled is a miss, whatever the open figure would say
         Is(Verdict.Weak, Measured(buckling: 2.5, peakSettled: false), "buckles");
-        Assert.Equal(5, Measured(peak: 5, rim: 10).Factor(Limits));
-        Assert.Equal(10, Measured(peak: 5, rim: 10, rimSettled: false).Factor(Limits));
+        // a stubby part gives way by stress and bowing at once: x2.5 and x4 make x2.11, x2.2 and x4 only x1.9
+        Assert.Equal(2.109, Measured(peak: 20, buckling: 4).Together(Limits), 3);
+        Is(Verdict.Holds, Measured(peak: 20, buckling: 4));
+        Is(Verdict.Weak, Measured(peak: 50 / 2.2, buckling: 4), "stress and bowing together: gives way at 1.90 times");
     }
 
     [Fact]
-    public void ACase_isWrittenWithoutItsLimits_andNeedsOneKindOfPush()
+    public void ACase_isWritten_andNeedsOneKindOfPush()
     {
         var text = Limits.ToJson().ToJsonString();
         Assert.Contains("\"buckling_to\":30", text);
@@ -68,6 +70,75 @@ public class StrengthTests : IDisposable
         Assert.DoesNotContain("min_", text);
         foreach (var push in new Push[] { new((0, 0, 0)), new((0, 0, 0), Newtons: (1, 0, 0), Pressure: 1) })
             Assert.Throws<InvalidOperationException>(() => (Limits with { Push = [push] }).ToJson());
+    }
+
+    [Fact]
+    public void APrintedCase_carriesTheFilament_andWhatItsInfillIsWorth()
+    {
+        var now = Material.Of(Filaments.Pla);
+        var weeks = Material.Of(Filaments.Pla, lasting: true);
+        Assert.Equal((3000, 40, 20, 1.2), (now.E, now.Strength, now.Layers!.Value, now.ReadAt));
+        Assert.Equal((1500, 8, 4, 1.2), (weeks.E, Math.Round(weeks.Strength, 6), Math.Round(weeks.Layers!.Value, 6), weeks.ReadAt));
+
+        var text = (Limits with { Material = now, MaxMove = 1, Print = new((0, 0, 1), 1.2, 0.8, 0.15) }).ToJson().ToJsonString();
+        Assert.Contains("\"weak\":2", text);
+        Assert.Contains("\"limits\":{\"peak\":[10,40],\"buckling\":[1.5,10],\"move\":[0.5,2]}", text);
+        Assert.Contains("\"print\":{\"up\":[0,0,1],\"wall\":1.2,\"skin\":0.8,\"core\":0.0135,\"strut\":0.27", text);
+        // bowing further off than the solver has to settle cannot turn a verdict by more than a mesh may
+        Assert.InRange(Measured(peak: 25, buckling: 10).Together(Limits), 0.95 * 2, 2);
+        // a direction, whatever its length
+        Assert.Contains("\"up\":[0,0,1]", (Limits with { Print = new((0, 0, 2), 1, 1, 1) }).ToJson().ToJsonString());
+        Assert.Throws<InvalidOperationException>(() => (Limits with { Print = new((0, 0, 0), 1, 1, 1) }).ToJson());
+        // solid all through is not a lattice, and no infill at all is not nothing: the solver needs something there
+        Assert.Equal((1, 1), (new Printed((0, 0, 1), 1, 1, 1).Core, new Printed((0, 0, 1), 1, 1, 1).Strut));
+        Assert.Equal(0.001, new Printed((0, 0, 1), 1, 1, 0).Core);
+    }
+
+    /// Stands in for pac_fea.py: fails the way the case's STEP name says until
+    /// --fine is high enough, then reports that as the seconds.
+    const string Fake = """
+        import json, os, signal, sys
+        a = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+        fine, case = int(a["--fine"]), json.load(open(a["--cases"]))["cases"][0]
+        how, enough = case["step"].split("-")
+        if fine < int(enough):
+            if how == "nomesh":
+                os._exit(3)
+            if how == "hang":
+                print("Timeout (0:02:00)!", file=sys.stderr, flush=True)
+                os._exit(1)
+            if how == "crash":
+                os._exit(-1073740940) if os.name == "nt" else os.kill(os.getpid(), signal.SIGABRT)
+            raise ValueError("a mistake at " + str(fine))
+        figure = {"peak": 1, "move": 1, "buckling": None, "settled": {"peak": True, "move": True, "buckling": True}}
+        json.dump({"cases": [{"name": case["name"], "seconds": fine, **figure}]}, open(a["--out"], "w"))
+        """;
+
+    [Fact]
+    public void AMesherThatFails_isTriedFiner_butAnErrorIsNot()
+    {
+        if (Environment.GetEnvironmentVariable("PAC_FEA_PYTHON") is not { Length: > 0 } python)
+            return;
+        var fake = Temp(_dir, "fake.py", Fake);
+        List<Result> Solve(params string[] steps) => Solver.Run(python, fake, _dir, "fake", [.. steps.Select(s => Limits with { Name = s, Step = s })]);
+
+        var results = Solve("nomesh-2", "hang-4", "crash-2", "fine-1");
+        Assert.Equal(["nomesh-2", "hang-4", "crash-2", "fine-1"], results.Select(r => r.Name));
+        Assert.Equal([2.0, 4, 2, 1], results.Select(r => r.Seconds));
+        Assert.Contains("cannot be meshed", Assert.Throws<InvalidOperationException>(() => Solve("nomesh-9")).Message);
+        Assert.Contains("ValueError: a mistake at 1", Assert.Throws<InvalidOperationException>(() => Solve("error-9")).Message);
+    }
+
+    [Fact]
+    public void AFigureSettles_whenMeshesAgree_orAllStayBesideItsLimits()
+    {
+        if (Environment.GetEnvironmentVariable("PAC_FEA_PYTHON") is not { Length: > 0 } python)
+            return;
+        var script = Temp(_dir, "close.py", "import sys\nsys.path.insert(0, sys.argv[1])\nfrom pac_fea import beside, close\nn = float('inf')\n"
+            + "print(close(2.0, n), close(n, 2.0), close(n, n), close(2.0, 2.05), close(2.0, 2.3))\n"
+            + "print(beside([1, 2], (3, 6)), beside([7, n], (3, 6)), beside([2, 7], (3, 6)), beside([3, 6], (3, 6)))\n");
+        var said = Python.Check(Python.Run(python, [script, Path.GetDirectoryName(TravelTests.FindTool("pac_fea.py"))!]), "close");
+        Assert.Equal(["False False True True False", "True True False False"], said.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
     }
 
     /// name -> netgen.occ expression.
@@ -87,7 +158,7 @@ public class StrengthTests : IDisposable
         Of("bar", "bar", [At(0, 5, 5)], Force(100, 5, 5, 0, 0, -10)) with { Read = [(50, 5, 9.999)] },
         Of("hole", "hole", [At(0, 30, 1, "x"), At(80, 0, 1, "y"), At(80, 30, 0, "z")], Press(150, 20, 1, -1)),
         Of("ring", "ring", [At(0, 15, 2, "x"), At(15, 0, 2, "y"), At(10.6, 10.6, 0, "z")], Press(7.0710678, 7.0710678, 2, 1)),
-        Of("shaft", "shaft", [At(0, 1, 1)], new((60, 1, 1), Torque: (1000, 0, 0))) with { Read = [(30, 4.999, 0)] },
+        Of("shaft", "shaft", [At(0, 1, 1)], new((60, 1, 1), Torque: (1000, 0, 0))) with { Read = [(30, 4, 0)] },
         Of("column", "column", [At(0, 5, 5)], Force(200, 5, 5, -100, 0, 0)),
         Of("pulled", "column", [At(0, 5, 5)], Force(200, 5, 5, 100, 0, 0)),
         Of("panel", "panel", [At(0, 25, 1, "x"), At(25, 0, 1, "y"), At(50, 25, 1, "z"), At(25, 50, 1, "z")], Press(50, 25, 1, 1)),
@@ -100,6 +171,7 @@ public class StrengthTests : IDisposable
         (Of("edge", "bar", [At(0, 0, 5)], Force(100, 5, 5, 0, 0, -10)), "on an edge between 2 faces"),
         (Of("astray", "bar", [At(0, 90, 5)], Force(100, 5, 5, 0, 0, -10)), "no face near it"),
         (Of("self", "bar", [At(0, 5, 5)], Force(0, 5, 5, 0, 0, -10)), "is on a held face"),
+        (Of("nowhere", "bar", [At(0, 5, 5)], Force(100, 5, 5, 0, 0, -10)) with { Read = [(50, 5, 5), (50, 50, 5)] }, "(50, 50, 5) is not in the part"),
     ];
 
     [Fact]
@@ -132,7 +204,7 @@ public class StrengthTests : IDisposable
         Within3Percent(10 / E * (hoop + Nu), results["ring"].Move.Value);
         // a round shaft, twisted
         var j = Math.PI * Math.Pow(5, 4) / 2;
-        Within3Percent(Math.Sqrt(3) * 1000 * 5 / j, results["shaft"].Read[0]);
+        Within3Percent(Math.Sqrt(3) * 1000 * 4 / j, results["shaft"].Read[0]);
         Within3Percent(1000 * 60 / (G * j) * 5, results["shaft"].Move.Value);
         // buckling: a column fixed at its foot (Euler), a panel held flat on its four sides (Bryan)
         Within3Percent(Math.PI * Math.PI * E * I / (4 * 200 * 200) / 100, results["column"].Buckling.Value);
@@ -146,12 +218,11 @@ public class StrengthTests : IDisposable
         // ...and the same load pulling cannot buckle it
         Assert.Equal(double.PositiveInfinity, results["pulled"].Buckling.Value);
         Assert.True(results["pulled"].Buckling.Settled);
-        // no finite stress in a sharp inside corner, or at a rigid hold's rim
+        // no finite stress in a sharp inside corner or at a rigid hold's rim, until it is read a little way in
         Assert.Equal(Verdict.Unsettled, Judge("ell").Verdict);
         Assert.False(results["ell"].Peak.Settled);
         Assert.Matches(@"^\(10, [\d.]+, 10\)$", results["ell"].Peak.At);
-        Assert.False(results["bar"].Rim.Settled);
-        Assert.True(results["bar"].Peak.Settled);
+        Assert.False(results["bar"].Peak.Settled);
         Assert.Equal(Verdict.Unsettled, Judge("bar").Verdict);
 
         foreach (var (c, says) in Refused)

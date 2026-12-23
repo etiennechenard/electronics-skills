@@ -82,6 +82,31 @@ public sealed record ThinOk(string Body, (double X, double Y, double Z) Lo, (dou
 /// solid skin (walls, top and bottom), Infill the filled share of the rest.
 public sealed record PrintEstimate(double ShellMm, double Infill, double DensityGcm3);
 
+/// A filament as printed, for the strength check: E its stiffness, InPlane and
+/// Layers what it bears along and between layers (MPa). A load that stays for
+/// weeks leaves it LastingShare of its strength and LastingStiffness of its
+/// stiffness. CriticalMm is the length L of the theory of critical distances,
+/// (toughness / strength)^2 / pi: how small a notch it does not feel.
+/// Say in Source where the figures are from.
+public sealed record Filament(string Name, double E, double InPlane, double Layers, double LastingShare,
+    double LastingStiffness, double CriticalMm, string Source, double Nu = 0.35);
+
+/// Starting figures, for a filament nobody has measured: round ones, near what
+/// Source found or, where brands spread, below it. Brands differ by a factor of two: take InPlane and Layers from the maker's data sheet, the
+/// tensile strengths (X-Y and Z). Never the bending strength, up to twice that,
+/// which only a solid bar reaches.
+public static class Filaments
+{
+    public static readonly Filament Pla = new("PLA", 3000, 40, 20, 0.2, 0.5, 2.4,
+        "Ahmed & Susmel 2017/2018 (E 3479, 42.9 MPa, L 2.4 mm); jmmp10010021 (matte PLA: upright bars bear 0.52 of flat ones); "
+        + "Waseem 2020 (breaks in hours at 15 MPa); lasting figures are an estimate");
+    /// Chalk-filled, about half as strong.
+    public static readonly Filament MattePla = new("matte PLA", 1880, 21, 12, 0.2, 0.5, 2.4,
+        "Polymaker PolyTerra data sheet V5 (E 1882, 20.9 MPa) and product page (12.2 MPa between layers); lasting figures and L are PLA's");
+    public static readonly Filament Petg = new("PETG", 1700, 35, 15, 0.2, 0.5, 2.4,
+        "Prusament PETG V0 data sheet (1.7 GPa, 39 MPa, 16.4 MPa between layers); lasting figures and L are PLA's, none published");
+}
+
 /// A KiCad board shown in place, with its parts' 3D models, in the assembly
 /// renders and assembly.step. Display only: it is never fit-checked (KiCad's
 /// component models are not reliable solids), so fits stay on keep-out
