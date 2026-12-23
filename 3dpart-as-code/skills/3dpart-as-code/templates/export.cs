@@ -98,9 +98,10 @@ foreach (var b in m.Bodies.Where(b => b.Printed))
 {
     var r = MeshCheck.Analyze(Stl.Load(l.Stl(b.Name)));
     var s = r.Bounds.Size;
+    var (pose, way) = b.Bed is { } bed ? ("bed", new JsonArray(bed.X, bed.Y, bed.Z)) : ("up", (JsonNode)b.Up);
     Copy(l.Stl(b.Name), b.Name + ".stl", new JsonObject
     {
-        ["body"] = b.Name, ["kind"] = b.Kind.ToString().ToLowerInvariant(), ["up"] = b.Up,
+        ["body"] = b.Name, ["kind"] = b.Kind.ToString().ToLowerInvariant(), [pose] = way,
         ["size_mm"] = new JsonArray(Math.Round(s.X, 3), Math.Round(s.Y, 3), Math.Round(s.Z, 3)),
         ["volume_cm3"] = Math.Round(r.Volume / 1000, 3),
     });

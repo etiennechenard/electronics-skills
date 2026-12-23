@@ -43,7 +43,7 @@ Loads =
 - **Why** says where the load comes from. A load nobody can explain is a
   guess: ask the user.
 - **Estimate and Filament count here.** The slicer must print at least that
-  shell and infill. The layers lie across the body's `Up`. `Filaments` has
+  shell and infill. The layers lie across the body's `Up`, or along its `Bed` face. `Filaments` has
   PLA, matte PLA and PETG with cautious figures; brands differ by a factor of
   two, so for a part that matters declare a `Filament` from the maker's data
   sheet: tensile strengths (X-Y and Z), never the bending strength.
@@ -72,7 +72,7 @@ wrong one, and no gate can see it. `render.cs` also draws each load
 | Verdict | Means | Do |
 |---|---|---|
 | `holds` | every figure settled within its limit | nothing |
-| `weak` | a limit is missed | thicken or fillet where the stress is; add a rib; turn `Up` so the layers are not pulled apart; more shell (infill adds little); share the load over a larger face |
+| `weak` | a limit is missed | thicken or fillet where the stress is; add a rib; turn the part so the layers are not pulled apart (`orient.cs -- <body>` compares the directions, `orientation.md`); more shell (infill adds little); share the load over a larger face |
 | `unsettled` | the figure is still changing with the mesh | usually a sharp inside corner in the load's path: give it a fillet, which the part needs anyway |
 
 `unsettled` fails the gate like `weak`. It means that the stress or the bowing

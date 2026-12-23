@@ -10,7 +10,7 @@
 // loads that last have no such check. PrintedStrengthTests.cs has the data.
 //
 // Library file for #:include — types only, no top-level statements.
-// Needs partmodel.cs and mech.cs.
+// Needs partmodel.cs, mech.cs, stl.cs and checks.cs.
 
 using System.Globalization;
 using System.Security.Cryptography;
@@ -240,28 +240,29 @@ public static class Strength
         "An estimate, not a test: 24 kinds of published PLA bars bore 1.1 to 1.6 times what it promised; PETG, loads that last"
         + " and bowing of infilled parts were never compared. Left out: impact, heat, vibration, repeated loads, screws, glue, friction, parts pushing on each other, the part's own weight.";
 
-    public static Case Of(Model m, LoadCase c)
+    public static Case Of(Model m, Layout l, LoadCase c) => Of(m, c, Checks.Poses.Up(m.B(c.Body), l));
+
+    /// The same load with the part printed another way up.
+    public static Case Of(Model m, LoadCase c, (double X, double Y, double Z) up)
     {
-        var body = m.B(c.Body);
-        var up = Board.Axis(body.Up);
         var e = m.Estimate!;
         return new(c.Name, $"../{c.Body}.step", Material.Of(c.Filament ?? m.Filament!, c.Lasting), c.Hold, c.Push,
-            new((up.X, up.Y, up.Z), e.ShellMm, e.ShellMm, e.Infill), c.MinFactor, c.MinBuckling, c.MaxMove);
+            new(up, e.ShellMm, e.ShellMm, e.Infill), c.MinFactor, c.MinBuckling, c.MaxMove);
     }
 
     /// Everything the figures depend on, as one hash: the case, the solid (its
     /// STEP without the clock) and the solver.
-    static string Key(Layout l, Case c)
+    internal static string Key(Layout l, Case c)
     {
         var all = string.Join("\n", c.ToJson().ToJsonString(), Deliverables.StepCanonical(File.ReadAllText(Path.Combine(Folder(l), c.Step))),
             File.ReadAllText(l.PacFea), File.Exists(l.FeaRequirements) ? File.ReadAllText(l.FeaRequirements) : "");
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(all)));
     }
 
-    static string Folder(Layout l) => Path.Combine(l.Build, "strength");
+    internal static string Folder(Layout l) => Path.Combine(l.Build, "strength");
 
     /// name -> its entry (key, found) in a report; empty if there is none to read.
-    static Dictionary<string, JsonObject> Load(string path)
+    internal static Dictionary<string, JsonObject> Load(string path)
     {
         try
         {
@@ -282,7 +283,7 @@ public static class Strength
         Directory.CreateDirectory(Folder(l));
         // build.cs empties build/, so what was solved is also kept outside it
         var known = Load(l.StrengthKept);
-        var cases = m.Loads.Select(c => Of(m, c)).ToList();
+        var cases = m.Loads.Select(c => Of(m, l, c)).ToList();
         var keys = cases.Select(c => Key(l, c)).ToList();
         var todo = Enumerable.Range(0, cases.Count).Where(i => !(known.TryGetValue(cases[i].Name, out var e) && (string?)e["key"] == keys[i])).ToList();
         List<string> bad = [];
@@ -310,6 +311,9 @@ public static class Strength
         return bad;
     }
 
+    public static string Heading(Model m, LoadCase c) =>
+        $"load {c.Name} on {c.Body}, {(c.Filament ?? m.Filament!).Name}{(c.Lasting ? ", for weeks" : "")}";
+
     /// The report against the model's loads. `lines` gets what was found, the
     /// faces that were held and pushed first: the wrong ones are the likeliest
     /// mistake, and nothing but reading them finds it.
@@ -319,7 +323,7 @@ public static class Strength
         var known = Load(l.StrengthReport);
         foreach (var load in m.Loads)
         {
-            var c = Of(m, load);
+            var c = Of(m, l, load);
             if (!File.Exists(Path.Combine(Folder(l), c.Step)) || !known.TryGetValue(c.Name, out var e) || (string?)e["key"] != Key(l, c))
             {
                 bad.Add($"{c.Name}: not solved for this build (run strength.cs)");
@@ -336,7 +340,7 @@ public static class Strength
                 (allowed, why) = (then == Verdict.Holds, [.. why, .. missed]);
             }
             var word = allowed ? "holds, not settled (allowed)" : verdict.ToString().ToLowerInvariant();
-            lines?.Add($"load {c.Name} on {load.Body}, {(load.Filament ?? m.Filament!).Name}{(load.Lasting ? ", for weeks" : "")}: {word}");
+            lines?.Add($"{Heading(m, load)}: {word}");
             foreach (var how in new[] { "held", "pushed" })
                 foreach (var face in found[how]!.AsArray())
                     lines?.Add($"  {how}: {F(face!["area"]!)} mm2, {P(face["lo"]!)} to {P(face["hi"]!)}");

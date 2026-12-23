@@ -51,4 +51,7 @@ foreach (var line in lines)
     Console.WriteLine(line);
 Console.WriteLine(Strength.Estimate);
 // one that could not be solved has already said why
-return Gates.Report("STRENGTH", bad.Count > 0 ? [.. bad, .. judged.Where(p => !p.Contains("not solved"))] : judged) > 0 ? 1 : 0;
+var failed = Gates.Report("STRENGTH", bad.Count > 0 ? [.. bad, .. judged.Where(p => !p.Contains("not solved"))] : judged) > 0;
+if (m.Loads.Where(c => lines.Contains($"{Strength.Heading(m, c)}: weak")).Select(c => c.Body).Distinct().ToList() is { Count: > 0 } weak)
+    Console.WriteLine($"another way up may bear it: dotnet run mech/tools/orient.cs -- {string.Join(" ", weak)}");
+return failed ? 1 : 0;

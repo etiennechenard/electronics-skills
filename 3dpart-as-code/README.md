@@ -52,6 +52,10 @@ Then:
 - **The strength answer is an estimate**, for the declared loads only.
   Published PLA test bars bore 1.1 to 1.6 times what it promised; impact,
   heat and vibration are left out (`references/strength.md`).
+- **Which way up?** `orient.cs` compares the six straight directions and
+  every flat face a part can lie on (the loads it bears, supports and the fits they touch, holes on their
+  side) and says keep it, clearly better, or a trade, with a picture. It
+  advises and never blocks (`references/orientation.md`).
 - **Two modes.** *Design* invents a part — an enclosure whose slots, seats
   and bosses come straight from a pcb-as-code board, a bracket, a jig.
   *Reproduce* copies an existing part: the agent looks for the maker's
@@ -83,7 +87,7 @@ Then:
 └── skills/
     ├── 3dpart-as-code/
     │   ├── SKILL.md         the map: rules, pipeline, toolchain, templates, gotchas
-    │   ├── references/      kickoff, step1 … step6, reproduce mode, pcb bridge, strength,
+    │   ├── references/      kickoff, step1 … step6, reproduce mode, pcb bridge, strength, orientation,
     │   │                    project structure, dotnet conventions, fits, make
     │   │                    (the pipeline), brief (the shared brief format)
     │   ├── templates/       copied into a project's mech/tools/ (and parts/):
@@ -106,6 +110,7 @@ Then:
     │   │     pac.py         the build123d helper (body, probes, coupons,
     │   │                    export; fit and assembly stages)
     │   │     fea.cs pac_fea.py   the strength gate and its solver (NGSolve)
+    │   │     direction.cs orient.cs   print directions compared, on request
     │   │     parts/bracket.py   the example's geometry
     │   │     build.cs check.cs fit.cs strength.cs render.cs sheet.cs export.cs smoke.cs
     │   │     requirements.txt requirements-fea.txt   build123d, ngsolve pinned

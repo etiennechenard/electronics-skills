@@ -267,7 +267,7 @@ public static class Sheet
     {
         var placed = 0;
         foreach (var b in m.Bodies.Where(b => b.Printed))
-            placed += Place(ws, ref row, $"{b.Name}: print pose, up {b.Up}",
+            placed += Place(ws, ref row, $"{b.Name}: print pose, {b.Pose}",
                 Renders(l, [.. new[] { "iso", "front", "top", "right" }.Select(v => $"{b.Name}-{v}.png")]), perRow, col, width, packed);
         placed += Place(ws, ref row, "assembly",
             Renders(l, [.. new[] { "iso", "isoback", "front", "top" }.Select(v => $"assembly-{v}.png")]), perRow, col, width, packed);

@@ -66,11 +66,17 @@ public sealed record PrinterError(double Tight, double Usual, double Loose)
 /// Color ("#rrggbb") is the body's colour in the renders; unset, the
 /// palette picks one. MinWall (mm) is the thinnest wall the MESH gate lets
 /// through, MaxOverhang (mm2) the largest single overhang beyond 45 degrees;
-/// unset, both are measured and reported, never judged.
+/// unset, both are measured and reported, never judged. Bed, instead of Up,
+/// names the flat face that lies on the printer by a point on it (assembly
+/// coordinates): the way to print on a sloped face.
 public sealed record Body(string Name, string Script, string Up = "+Z", BodyKind Kind = BodyKind.Part, string Note = "",
-    string? Color = null, double? MinWall = null, double? MaxOverhang = null)
+    string? Color = null, double? MinWall = null, double? MaxOverhang = null, (double X, double Y, double Z)? Bed = null)
 {
     public bool Printed => Kind != BodyKind.Reference;
+
+    /// The print direction in words: "up +Z", or "on its face at (0, 12, 3)".
+    public string Pose => Bed is { } b
+        ? string.Create(CultureInfo.InvariantCulture, $"on its face at ({b.X:0.##}, {b.Y:0.##}, {b.Z:0.##})") : $"up {Up}";
 }
 
 /// A place where a wall under the body's MinWall is intended: the box
@@ -82,6 +88,12 @@ public sealed record ThinOk(string Body, (double X, double Y, double Z) Lo, (dou
 /// estimates the filament with them, and strength.cs what the part bears, so
 /// with a LoadCase the slicer must be set to at least these.
 public sealed record PrintEstimate(double ShellMm, double Infill, double DensityGcm3);
+
+/// What orient.cs compares print directions by. Bridge: the widest gap, mm,
+/// that prints between two sides with no support; over about 5 mm it sags.
+/// Two directions are alike when their supports differ by under AlikeCm3 (or
+/// a tenth), and their strength by under AlikeStrength, a share of it.
+public sealed record DirectionRules(double Bridge = 5, double AlikeCm3 = 0.2, double AlikeStrength = 0.1);
 
 /// A filament as printed, for the strength check: E its stiffness, InPlane and
 /// Layers what it bears along and between layers (MPa). A load that stays for
@@ -236,6 +248,7 @@ public sealed class Model
     public PrinterError Printer { get; init; } = PrinterError.Fdm;
     public IReadOnlyList<ThinOk> ThinSpots { get; init; } = [];
     public PrintEstimate? Estimate { get; init; }
+    public DirectionRules Directions { get; init; } = new();
     /// What the printed bodies are made of; needed with Loads.
     public Filament? Filament { get; init; }
     public IReadOnlyList<LoadCase> Loads { get; init; } = [];
@@ -320,8 +333,14 @@ public sealed class Model
             bad.Add("printer errors must be ordered loose <= usual <= tight (positive is extra plastic)");
         if (Estimate is { } est && !(est.ShellMm > 0 && est.DensityGcm3 > 0 && est.Infill is >= 0 and <= 1))
             bad.Add("print estimate: the shell and density must be positive, the infill 0 to 1");
+        if (!(Directions.Bridge >= 0 && Directions.AlikeCm3 >= 0 && Directions.AlikeStrength is >= 0 and < 1))
+            bad.Add("directions: the bridge and what counts as alike cannot be negative (a share is under 1)");
         foreach (var b in Bodies)
         {
+            if (b.Bed is not null && b.Up != "+Z")
+                bad.Add($"body '{b.Name}': Up and Bed both say how it is printed; keep one");
+            if (b.Bed is not null && !b.Printed)
+                bad.Add($"body '{b.Name}': Bed is for printed bodies");
             if (!Ups.Contains(b.Up))
                 bad.Add($"body '{b.Name}': up '{b.Up}' is not one of {string.Join(" ", Ups)}");
             if (string.IsNullOrWhiteSpace(b.Script))
@@ -549,9 +568,12 @@ public sealed class Model
             ["angular_tolerance"] = AngularTolerance,
             ["params"] = ps,
             ["fits"] = fs,
-            ["bodies"] = new JsonArray([.. Bodies.Select(b => (JsonNode)new JsonObject
+            ["bodies"] = new JsonArray([.. Bodies.Select(b =>
             {
-                ["name"] = b.Name, ["script"] = b.Script, ["up"] = b.Up, ["kind"] = Lower(b.Kind),
+                var o = new JsonObject { ["name"] = b.Name, ["script"] = b.Script, ["up"] = b.Up, ["kind"] = Lower(b.Kind) };
+                if (b.Bed is { } on)
+                    o["bed"] = V(on);
+                return (JsonNode)o;
             })]),
             ["clearances"] = new JsonArray([.. Clearances.Select(c => (JsonNode)new JsonObject
             {

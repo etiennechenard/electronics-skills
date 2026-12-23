@@ -18,9 +18,12 @@ finish() validates each body (one valid closed solid per printed body),
 then writes into the build directory:
   <body>.step        assembly coordinates, every body (fit checks, Fusion)
   asm/<body>.stl     assembly coordinates, every body (assembly renders)
-  <body>.stl         print orientation (the body's `up` axis to +Z, centred,
-                     on z = 0), printed bodies only: the file for the slicer
-  probe-<script>.json  the probes, plus <body>.volume and <body>.bbox.x|y|z
+  <body>.stl         print orientation (the body's `up` axis to +Z, or its
+                     `bed` face down; centred, on z = 0), printed bodies
+                     only: the file for the slicer
+  probe-<script>.json  the probes, plus <body>.volume and <body>.bbox.x|y|z,
+                     and each printed body's print direction, flat faces and
+                     round ones (what orient.cs compares directions by)
 
 The assembly stage (build.cs, after the scripts) writes assembly.step, the
 placed meshes of the boards part.cs shows (from kicad-cli's STEPs in
@@ -39,8 +42,9 @@ import math
 import pathlib
 import sys
 
-from build123d import (Axis, Box, Compound, GeomType, Location, Pos, export_step,
+from build123d import (Axis, Box, Compound, GeomType, Location, Pos, Vector, Vertex, export_step,
                        export_stl, import_step as _import_step)
+from OCP.BRepTools import BRepTools
 from OCP.gp import gp_Trsf
 
 _state = None
@@ -54,6 +58,9 @@ _UP = {
     "+Y": (Axis.X, 90),
     "-Y": (Axis.X, -90),
 }
+_AXIS = {"+X": (1, 0, 0), "-X": (-1, 0, 0), "+Y": (0, 1, 0), "-Y": (0, -1, 0), "+Z": (0, 0, 1), "-Z": (0, 0, -1)}
+_ON_FACE = 0.05      # mm: a point this close is on the face
+_SAME_ROUND = 1e-5   # mm: round faces this alike are one hole or pin
 
 
 class PacError(Exception):
@@ -100,6 +107,7 @@ class _State:
         self.params = params
         self.bodies = {}
         self.probes = {}
+        self.cylinders = {}  # probe name -> the round face it measured
 
 
 def load(argv=None):
@@ -164,10 +172,12 @@ def probe_cyl(name, shape, near):
         cz = vx * d.Y - vy * d.X
         dist = math.sqrt(cx * cx + cy * cy + cz * cz)
         if best is None or dist < best[0]:
-            best = (dist, 2 * f.radius)
+            best = (dist, f)
     if best is None:
         raise PacError(f"probe '{name}': no cylindrical face")
-    return probe(name, best[1])
+    probe(name, 2 * best[1].radius)
+    _st().cylinders[name] = best[1]
+    return 2 * best[1].radius
 
 
 def region(lo, hi):
@@ -202,11 +212,99 @@ def import_step(path):
     return _import_step(str(path))
 
 
+def _bed(name, shape, at, tol):
+    """The direction away from the bed when the flat face at `at` lies on it."""
+    v = Vertex(*at)
+    near = sorted(((f.distance_to(v), f.normal_at(), f.center()) for f in shape.faces() if f.geom_type == GeomType.PLANE),
+                  key=lambda x: x[0])
+    where = f"body '{name}': the bed face at ({', '.join(f'{c:g}' for c in at)})"
+    if not near or near[0][0] > _ON_FACE:
+        raise PacError(f"{where}: no flat face there" + (f" (the nearest is {near[0][0]:.2f} mm away)" if near else ""))
+    n = near[0][1]
+    if any(m.dot(n) < 1 - 1e-9 for d, m, _ in near if d < near[0][0] + _ON_FACE):
+        raise PacError(f"{where}: on the edge between two faces, move it onto one")
+    level = n.dot(near[0][2])
+    out = max(n.dot(p) for p in shape.tessellate(tol)[0]) - level
+    if out > _ON_FACE:
+        raise PacError(f"{where}: the part cannot lie on it, it goes {out:.2f} mm beyond")
+    return Vector(0, 0, 0) - n
+
+
 def _print_pose(shape, up):
-    rot = _UP[up]
+    """`up`: an axis by name, or a direction."""
+    if isinstance(up, str):
+        rot = _UP[up]
+    else:
+        z = Vector(0, 0, 1)
+        turn = math.degrees(math.acos(max(-1.0, min(1.0, up.dot(z)))))
+        over = up.cross(z)
+        rot = None if turn < 1e-9 else (Axis((0, 0, 0), over) if over.length > 1e-9 else Axis.X, turn)
     s = shape if rot is None else shape.rotate(rot[0], rot[1])
     bb = s.bounding_box()
     return Pos(-(bb.min.X + bb.max.X) / 2, -(bb.min.Y + bb.max.Y) / 2, -bb.min.Z) * s
+
+
+def _t(v):
+    return [v.X, v.Y, v.Z]
+
+
+def _on(face):
+    """A point on a flat face, well inside its edges."""
+    c = face.center()
+    if face.is_inside(c):
+        return c
+    grid = [face.position_at((i + 0.5) / 9, (j + 0.5) / 9) for i in range(9) for j in range(9)]
+    edges = Compound(face.edges())
+    inside = [p for p in grid if face.is_inside(p)]
+    if inside:
+        return max(inside, key=lambda p: edges.distance_to(Vertex(*_t(p))))
+    # too thin for the grid: the middle of its largest triangle
+    v, tris = face.tessellate(0.01)
+    a, b, c = max(([v[i] for i in t] for t in tris), key=lambda t: (t[1] - t[0]).cross(t[2] - t[0]).length)
+    return (a + b + c) * (1 / 3)
+
+
+def _facts(name, shape, cylinders):
+    """The flat faces, and the round ones as whole holes and pins: a kernel
+    may cut one lengthwise into several faces."""
+    flats, rounds = [], []
+    for f in shape.faces():
+        if f.geom_type == GeomType.PLANE:
+            flats.append({"at": _t(_on(f)), "normal": _t(f.normal_at()), "area": f.area})
+        elif f.geom_type == GeomType.CYLINDER:
+            u0, u1, v0, v1 = BRepTools.UVBounds_s(f.wrapped)
+            ax = f.axis_of_rotation
+            o, d = ax.position, ax.direction
+            mid = f.position_at(0.5, 0.5)
+            along = (mid - o).dot(d)
+            half = (v1 - v0) / 2
+            out = f.normal_at(mid).dot(mid - (o + d * along))
+            r = {"o": o, "d": d, "radius": f.radius, "lo": along - half, "hi": along + half,
+                 "turn": math.degrees(u1 - u0), "hole": out < 0}
+            for q in rounds:
+                same = (abs(q["radius"] - r["radius"]) < _SAME_ROUND and q["hole"] == r["hole"]
+                        and abs(q["d"].dot(d)) > 1 - 1e-9 and (o - q["o"]).cross(q["d"]).length < _SAME_ROUND)
+                if not same:
+                    continue
+                ends = sorted((o + d * r[k] - q["o"]).dot(q["d"]) for k in ("lo", "hi"))
+                if min(ends[1], q["hi"]) - max(ends[0], q["lo"]) > 0.5 * min(ends[1] - ends[0], q["hi"] - q["lo"]):
+                    q["turn"] += r["turn"]
+                    q["lo"], q["hi"] = min(ends[0], q["lo"]), max(ends[1], q["hi"])
+                    break
+            else:
+                rounds.append(r)
+
+    def measured(q):
+        for n, f in cylinders.items():
+            a = f.axis_of_rotation
+            if (n.split(".")[0] == name and abs(f.radius - q["radius"]) < _SAME_ROUND and abs(a.direction.dot(q["d"])) > 1 - 1e-9
+                    and (a.position - q["o"]).cross(q["d"]).length < _SAME_ROUND):
+                return n
+        return None
+
+    return {"flats": flats, "rounds": [
+        {"at": _t(q["o"] + q["d"] * ((q["lo"] + q["hi"]) / 2)), "axis": _t(q["d"]), "radius": q["radius"], "length": q["hi"] - q["lo"],
+         "turn": min(360.0, q["turn"]), "hole": q["hole"], "probe": measured(q)} for q in rounds]}
 
 
 def finish():
@@ -232,8 +330,9 @@ def finish():
             _fail(f"body '{name}' is not a valid solid (self-intersecting or open)")
         export_step(shape, str(p.out / f"{name}.step"))
         export_stl(shape, str(p.out / "asm" / f"{name}.stl"), tolerance=tol, angular_tolerance=ang)
+        up = b["up"] if "bed" not in b else _bed(name, shape, b["bed"], tol)
         if printed:
-            export_stl(_print_pose(shape, b["up"]), str(p.out / f"{name}.stl"),
+            export_stl(_print_pose(shape, up), str(p.out / f"{name}.stl"),
                        tolerance=tol, angular_tolerance=ang)
         bb = shape.bounding_box()
         st.probes.setdefault(f"{name}.volume", shape.volume)
@@ -242,6 +341,8 @@ def finish():
         info[name] = {"kind": b["kind"], "solids": len(solids), "volume": shape.volume,
                       "bbox_min": [bb.min.X, bb.min.Y, bb.min.Z],
                       "bbox_max": [bb.max.X, bb.max.Y, bb.max.Z]}
+        if printed:
+            info[name] |= {"up": list(_AXIS[up]) if isinstance(up, str) else _t(up), **_facts(name, shape, st.cylinders)}
     stem = pathlib.PurePosixPath(p.script).stem
     report = {"script": p.script, "bodies": info, "probes": st.probes}
     (p.out / f"probe-{stem}.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -401,9 +502,6 @@ def fit(params_path, out):
                 print(f"joint {j['name']}, {name} vs {a}: {r['result']}, {r['positions']} positions; "
                       f"gap {r['gap']:.3f} mm, overlap {r['overlap']:.3f} mm3 at {r['at']:.2f} {unit}")
     (out / "fit.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
-
-
-_AXIS = {"+X": (1, 0, 0), "-X": (-1, 0, 0), "+Y": (0, 1, 0), "-Y": (0, -1, 0), "+Z": (0, 0, 1), "-Z": (0, 0, -1)}
 
 
 def _board_location(b):

@@ -37,6 +37,15 @@ public static class Probes
     }
 }
 
+public static class Poses
+{
+    /// The direction that points up on the printer, length 1, in assembly
+    /// coordinates. For a body laid on a face it is the built solid that
+    /// knows (pac.py writes it beside the probes).
+    public static (double X, double Y, double Z) Up(Body b, Layout l) => b.Bed is null ? Board.Axis(b.Up)
+        : BodyFacts.Load(l, b.Script, b.Name)?.Up ?? throw new InvalidDataException($"{b.Name}: no print direction in {Path.GetFileName(l.Probe(b.Script))} (run build.cs)");
+}
+
 public static class Gates
 {
     static string F(double v) => v.ToString("0.####", CultureInfo.InvariantCulture);
@@ -106,11 +115,11 @@ public static class Gates
             var s = r.Bounds.Size;
             var e = m.Envelope;
             if (!MeshCheck.FitsEnvelope(r.Bounds, e.X, e.Y, e.Z))
-                bad.Add($"{b.Name}: {F(s.X)} x {F(s.Y)} x {F(s.Z)} mm (up {b.Up}) does not fit the {F(e.X)} x {F(e.Y)} x {F(e.Z)} envelope; split it or turn it");
+                bad.Add($"{b.Name}: {F(s.X)} x {F(s.Y)} x {F(s.Z)} mm ({b.Pose}) does not fit the {F(e.X)} x {F(e.Y)} x {F(e.Z)} envelope; split it or turn it");
             if (probes.TryGetValue($"{b.Name}.volume", out var vol) && vol > 0
                 && Math.Abs(r.Volume - vol) > 0.01 * vol + 0.5)
                 bad.Add($"{b.Name}: mesh volume {F(r.Volume)} mm3 vs solid {F(vol)} mm3; the tessellation lost material");
-            lines.Add($"{b.Name}: {r.Triangles} triangles, {r.Shells} shell, {F(s.X)} x {F(s.Y)} x {F(s.Z)} mm up {b.Up}, " +
+            lines.Add($"{b.Name}: {r.Triangles} triangles, {r.Shells} shell, {F(s.X)} x {F(s.Y)} x {F(s.Z)} mm {b.Pose}, " +
                       $"{F(r.Volume / 1000)} cm3, overhang beyond {overhangDeg:0} deg: {F(r.OverhangArea)} mm2" +
                       (m.Estimate is { } pe ? $", about {MeshCheck.Grams(r, pe.ShellMm, pe.Infill, pe.DensityGcm3).ToString("0.#", CultureInfo.InvariantCulture)} g (estimate)" : ""));
             bad.AddRange(Limits(m, b, l, lines, overhangDeg));
@@ -152,7 +161,7 @@ public static class Gates
                 bad.Add($"{b.Name}: wall {F(Math.Round(t, 3))} mm at {At(w.At)}, needs >= {F(min)} (about {w.ThinArea.ToString("0.#", CultureInfo.InvariantCulture)} mm2 of surface is on walls this thin)");
         }
 
-        var (ux, uy, uz) = Board.Axis(b.Up);
+        var (ux, uy, uz) = Poses.Up(b, l);
         var o = MeshCheck.LargestOverhang(mesh, new(ux, uy, uz), overhangDeg);
         var overLimit = b.MaxOverhang is { } mo ? $"limit {F(mo)}" : "no limit";
         lines.Add(o is { } big

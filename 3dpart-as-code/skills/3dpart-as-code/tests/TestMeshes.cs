@@ -55,6 +55,48 @@ public static class TestMeshes
         return tris;
     }
 
+    /// The surface of the filled unit cells of a grid, each `size` mm wide.
+    public static List<Tri> Cells(int nx, int ny, int nz, Func<int, int, int, bool> filled, double size = 1)
+    {
+        bool Is(int x, int y, int z) => x >= 0 && y >= 0 && z >= 0 && x < nx && y < ny && z < nz && filled(x, y, z);
+        var tris = new List<Tri>();
+        for (var x = 0; x < nx; x++)
+            for (var y = 0; y < ny; y++)
+                for (var z = 0; z < nz; z++)
+                    if (Is(x, y, z))
+                    {
+                        var sides = Box(x * size, y * size, z * size, size, size, size);
+                        (int X, int Y, int Z)[] next = [(0, 0, -1), (0, 0, 1), (0, -1, 0), (0, 1, 0), (-1, 0, 0), (1, 0, 0)];
+                        for (var i = 0; i < 6; i++)
+                            if (!Is(x + next[i].X, y + next[i].Y, z + next[i].Z))
+                                tris.AddRange(sides.Skip(2 * i).Take(2));
+                    }
+        return tris;
+    }
+
+    /// A square block, centred on the y axis, with a round hole through it
+    /// along y from 0 to depth. `n` facets round, a multiple of 8.
+    public static List<Tri> Bored(double side, double r, double depth, int n = 96)
+    {
+        V3 In(int i, double y) => new(r * Math.Cos(2 * Math.PI * i / n), y, r * Math.Sin(2 * Math.PI * i / n));
+        V3 Out(int i, double y)
+        {
+            var (c, s) = (Math.Cos(2 * Math.PI * i / n), Math.Sin(2 * Math.PI * i / n));
+            var k = side / 2 / Math.Max(Math.Abs(c), Math.Abs(s));
+            return new(c * k, y, s * k);
+        }
+        var tris = new List<Tri>();
+        for (var i = 0; i < n; i++)
+            tris.AddRange(
+            [
+                .. Quad(In(i, 0), Out(i, 0), Out(i + 1, 0), In(i + 1, 0)),
+                .. Quad(In(i, depth), In(i + 1, depth), Out(i + 1, depth), Out(i, depth)),
+                .. Quad(Out(i, 0), Out(i, depth), Out(i + 1, depth), Out(i + 1, 0)),
+                .. Quad(In(i, 0), In(i + 1, 0), In(i + 1, depth), In(i, depth)),
+            ]);
+        return tris;
+    }
+
     /// The worked example's part.cs text: tests/example/part.cs in a
     /// project (where the project's own part.cs has replaced the template),
     /// else templates/part.cs in the plugin.
