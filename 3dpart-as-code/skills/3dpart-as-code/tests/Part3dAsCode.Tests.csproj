@@ -29,6 +29,7 @@
     <Compile Include="..\templates\stl.cs" Link="stl.cs" />
     <Compile Include="..\templates\checks.cs" Link="checks.cs" />
     <Compile Include="..\templates\fea.cs" Link="fea.cs" />
+    <Compile Include="..\templates\snap.cs" Link="snap.cs" />
     <Compile Include="..\templates\direction.cs" Link="direction.cs" />
     <Compile Include="..\templates\raster.cs" Link="raster.cs" />
     <Compile Include="..\templates\partedit.cs" Link="partedit.cs" />
@@ -38,10 +39,11 @@
   </ItemGroup>
 
   <!-- In a project, example/ keeps the worked example (part.cs, bracket.py)
-       as the pipeline test's fixture: data, never compiled here. -->
+       as the pipeline test's fixture: data, never compiled here. clipbox/ is
+       a second one, a box closed with clips. -->
   <ItemGroup>
-    <Compile Remove="example\**" />
-    <None Remove="example\**" />
+    <Compile Remove="example\**;clipbox\**" />
+    <None Remove="example\**;clipbox\**" />
   </ItemGroup>
 
 </Project>

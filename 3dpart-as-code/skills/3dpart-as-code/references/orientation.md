@@ -20,7 +20,7 @@ bracket: 4 directions, now +Z
   +Y  none      bridge   sideways  2.7 x (not settled)  30 mm
   dropped, tips over: -Z, -Y
   a trade: +X, bears at least 1.8 times more, but bracket.hole.d prints sideways and has a slip fit (part.cs: Up: "+X")
-  every load is borne today, so +Z is fine to keep
+  everything is borne today, so +Z is fine to keep
 ```
 
 | Answer | Means | Do |
@@ -35,8 +35,8 @@ The points, in the order they count. Each one decides only when those before
 it are about equal; when all are, the lower direction comes first, then the
 one with the wider base:
 
-1. **Loads borne.** A direction in which a declared load is `weak` is never
-   recommended.
+1. **Loads borne, and clips.** A direction in which a declared load is `weak`,
+   or a clip breaks (`snaps.md`), is never recommended.
 2. **Fits and critical holes.** Supports on a surface that mates with another
    body, then round holes and pins that print on their side, then bridges on
    such a surface. Only surfaces in
@@ -89,5 +89,8 @@ in `mech/.stamps/strength/`.
 `(not settled)` means the figure still changed with the mesh; it never makes a
 direction better.
 
-Without a load, or without the solver, the comparison leaves strength out and
-says so.
+A clip counts like a load, `bears` being what its arm may stretch over what it
+does. That needs no solver, and a direction in which one breaks is not solved.
+
+Without a load or a clip, or without the solver, the comparison leaves strength
+out and says so.

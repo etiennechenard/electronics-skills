@@ -11,6 +11,7 @@
 | `assembly-<view>-iso/isoback.png` | each `AssemblyView` (step 1), 1600 × 1200: bodies hidden, one cut at a plane (its cut faces capped), one moved — the inside of a closed part |
 | `<body>-dims-*.png` | each annotated body with its parameters as numbered dimension lines (the number is the parameter sheet's `#`); a line hidden behind the part or seen end-on is left out of that view |
 | `<body>-load-<name>-iso/isoback/right.png` | each load: where the body is held, and each force as a line ending on the face it pushes, a pressure or torque as a label (left out where that face is hidden) |
+| `<body>-snap-<name>-iso/isoback/front/right.png` | each clip: its arm at rest, and in red bent as far as it must go |
 | `<body>-callouts-*.png` | reproduce mode: the body with its numbered measurement markers |
 
 Views are orthographic: Front looks along +y, Top looks down −z, Iso is
@@ -40,7 +41,7 @@ the renders instead of describing them in prose.
 | Fits | the named fits' gaps |
 | Measurements | reproduce mode only: the measurement table with readings R1-R3, the callout renders below it |
 | Views | the renders: each printed body's print pose, then the assembly and each of its views |
-| Status | model, mode, generation time, the DIM / MESH / FIT / STRENGTH problems, how to use the sheet |
+| Status | model, mode, generation time, the DIM / MESH / FIT / SNAP / STRENGTH problems, how to use the sheet |
 
 A **highlighted** cell is editable: the Value of a `Chosen` or `Measured`
 parameter, or a fit's Gap, that part.cs declares as one literal
@@ -67,9 +68,10 @@ into the Fits sheet (the tuned gaps) and recorded in `docs/mech.md`.
 
 The default fits are chosen to work without a test print (`fits.md`).
 Print a coupon when a fit really matters: a long print that depends on it,
-a fit tighter than the defaults, a new material or printer, a snap that
-must hold. A coupon is a small printed slice of a critical feature: the
-slot a board slides in, a snap hook, a screw boss with its insert. It
+a fit tighter than the defaults, a new material or printer, a clip that
+must hold (how hard it is to open, no gate says). A coupon is a small printed
+slice of a critical feature: the slot a board slides in, a clip and its
+catch, a screw boss with its insert. It
 takes minutes and a few grams instead of hours.
 
 - Declare it in part.cs: `new Body("slot-coupon", "parts/case.py", "+Z",

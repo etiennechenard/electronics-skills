@@ -17,7 +17,8 @@ stages are this project's, in `mech/tools/stages.cs`:
 - **The stages.** One per tool: build, check, fit, strength, render and
   export. The first four declare a gate line (`BUILD PROBLEMS: 0`,
   `MESH PROBLEMS: 0`, `FIT PROBLEMS: 0`, `STRENGTH PROBLEMS: 0`); render and export are judged by
-  their exit code alone, which every tool sets on its own gates.
+  their exit code alone, which every tool sets on its own gates. Clips fail the
+  fit stage by its exit code too: look for `SNAP PROBLEMS` in its output.
 - **Inputs.** A tool's own file and everything its `#:include` lines pull
   in are inputs without being listed. That covers part.cs, and a board
   project's `pcb/tools/case.cs` and board readers, which the entry tools

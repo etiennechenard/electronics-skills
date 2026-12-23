@@ -42,8 +42,8 @@ var m = PartDesign.Model;
   `#:include`, transitively (a board project's `pcb/tools/case.cs`
   included), except the gates' mesh and image readers and the
   pipeline's own files (`stl.cs`, `raster.cs`, `checks.cs`, `partedit.cs`,
-  `paramsheet.cs`, `pipeline.cs`, `stages.cs`, the solver's `fea.cs` and
-  `pac_fea.py` — `Layout.NotInputs`),
+  `paramsheet.cs`, `pipeline.cs`, `stages.cs`, `direction.cs`, `snap.cs`, the
+  solver's `fea.cs` and `pac_fea.py` — `Layout.NotInputs`),
   plus pac.py, the scripts, requirements.txt, `Model.Inputs` and the
   `Boards`' board files. Entry
   files (a `#:sdk` line) never are. A new library that shapes no geometry

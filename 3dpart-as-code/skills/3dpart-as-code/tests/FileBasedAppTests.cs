@@ -194,6 +194,97 @@ public class FileBasedAppTests : IDisposable
             Assert.Contains("STRENGTH shelf: stress factor 0.4", o);
     }
 
+    /// The second example: a box whose lid closes with two clips.
+    [Fact]
+    public async Task Clipbox_closesWithItsClips_andEachBreakIsCaught()
+    {
+        if (!DotnetOnPath() || Pac() is null)
+            return;
+        var mech = Scaffold();
+        var fixture = Path.GetDirectoryName(FindUp("clipbox", "part.cs"))!;
+        var part = Path.Combine(mech, "tools", "part.cs");
+        File.Copy(Path.Combine(fixture, "part.cs"), part, overwrite: true);
+        File.Copy(Path.Combine(fixture, "clipbox.py"), Path.Combine(mech, "parts", "clipbox.py"));
+        File.Delete(Path.Combine(mech, "parts", "bracket.py"));
+        var src = File.ReadAllText(part);
+        void Edit(params (string Was, string Now)[] edits)
+        {
+            var s = src;
+            foreach (var (was, now) in edits)
+            {
+                Assert.Contains(was, s);
+                s = s.Replace(was, now);
+            }
+            File.WriteAllText(part, s);
+        }
+
+        var (rc, o, e) = await Tool(mech, "build");
+        Assert.True(rc == 0, $"build: {o}{e}");
+
+        // no fit report yet: nothing to vouch for the clips
+        (rc, o, _) = await Tool(mech, "sheet");
+        Assert.Equal(1, rc);
+
+        (rc, o, e) = await Tool(mech, "fit");
+        Assert.True(rc == 0, $"fit: {o}{e}");
+        Assert.Contains("lid vs case: moved without the hook of clip-back, which bends aside", o);
+        Assert.Contains("snap clip-back, lid on case: OK", o);
+        Assert.Matches(@"arm 18 mm long, 1\.\d+ mm thick where it bends most, 1 at the hook, 8 wide; hook 1\.2 mm, lead 30 deg", o);
+        Assert.Contains("(PETG, opened again and again, across the layers)", o);
+        Assert.Contains("  at rest when closed: yes", o);
+        Assert.Contains("force to open a clip is left out", o);
+        Assert.Contains("SNAP PROBLEMS: 0", o);
+        Assert.Contains("FIT PROBLEMS: 0", o);
+
+        foreach (var step in new[] { "check", "strength", "render", "export" })
+        {
+            (rc, o, e) = await Tool(mech, step);
+            Assert.True(rc == 0, $"{step}: {o}{e}");
+        }
+        Assert.True(File.Exists(Path.Combine(mech, "build", "renders", "lid-snap-clip-back-right.png")));
+
+        // PLA breaks with the arms standing, and orient.cs says which way does not
+        Edit(("Filaments.Petg", "Filaments.Pla"));
+        (rc, o, e) = await Tool(mech, "build");
+        Assert.True(rc == 0, $"build: {o}{e}");
+        (rc, o, _) = await Tool(mech, "fit");
+        Assert.Equal(1, rc);
+        Assert.Contains("clip-back: the arm breaks", o);
+        Assert.Contains("fine printed lying down", o);
+        Assert.Contains("SNAP PROBLEMS: 2", o);
+        Assert.Contains("FIT PROBLEMS: 0", o);
+        (rc, o, e) = await Tool(mech, "render");
+        Assert.True(rc == 0, $"render: {o}{e}");
+        (rc, o, _) = await Tool(mech, "export");
+        Assert.Equal(1, rc);
+        Assert.Contains("SNAP snap clip-back: the arm breaks", o);
+        (rc, o, e) = await Run(Path.Combine(mech, "tools", "orient.cs"), "lid", "--mech", mech);
+        Assert.True(rc == 0, $"orient: {o}{e}");
+        Assert.Matches(@"a trade: \+Y, bears clip clip-\w+, which -Z does not", o);
+
+        // the lid 0.5 mm off to one side: one arm presses on its wall when
+        // closed. A step in the way of the path is still found: only the
+        // hooks are left out of it.
+        Edit();
+        var geometry = Path.Combine(mech, "parts", "clipbox.py");
+        var py = File.ReadAllText(geometry);
+        File.WriteAllText(geometry, py.Replace("pac.body(\"lid\", lid)", "pac.body(\"lid\", Pos(0, 0.5, 0) * lid)"));
+        (rc, o, e) = await Tool(mech, "build");
+        Assert.True(rc == 0, $"build: {o}{e}");
+        (rc, o, _) = await Tool(mech, "fit");
+        Assert.Equal(1, rc);
+        Assert.Contains("snap clip-back: closed, the arm presses into case", o);
+        Assert.Contains("sweep lid vs case", o);
+        Assert.DoesNotContain("FIT PROBLEMS: 0", o);
+        // and a fit report from before the last build is not believed
+        File.WriteAllText(geometry, py);
+        (rc, o, e) = await Tool(mech, "build");
+        Assert.True(rc == 0, $"build: {o}{e}");
+        (rc, o, _) = await Tool(mech, "export");
+        Assert.Equal(1, rc);
+        Assert.Contains("EXPORT REFUSED", o);
+    }
+
     /// A 20 x 10 mm board centred on (100, 100) on the KiCad page, no parts.
     private const string FixtureBoard = """
         (kicad_pcb (version 20240108) (generator "pac-test")

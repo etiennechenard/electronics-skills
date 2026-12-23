@@ -6,7 +6,7 @@ argument-hint: "[optional: branch / base ref / reviewer budget / intent]"
 
 # Part Review
 
-A full-branch sweep: a **fixed budget of cheap read-only reviewers** (passed in, or auto-scaled 1-8 from the change), cut into **waves** of at most 6. Each wave is triaged by the session, its confirmed fixes land **in `part.cs`, a geometry script, the tooling or the docs**, the parts are rebuilt and the gates re-run — then the next wave reviews the updated branch. It spends reviewers on what the gates cannot see: dimensions against the mating parts' datasheets and drawings, printability (walls, bridges, layer direction against load, snap strain), fits that are consistent but wrong, loads that are missing or held on the wrong face, docs that contradict the model, renders that show a feature on the wrong face.
+A full-branch sweep: a **fixed budget of cheap read-only reviewers** (passed in, or auto-scaled 1-8 from the change), cut into **waves** of at most 6. Each wave is triaged by the session, its confirmed fixes land **in `part.cs`, a geometry script, the tooling or the docs**, the parts are rebuilt and the gates re-run — then the next wave reviews the updated branch. It spends reviewers on what the gates cannot see: dimensions against the mating parts' datasheets and drawings, printability (walls, bridges, layer direction against load), fits that are consistent but wrong, loads and clips that are missing, loads held on the wrong face, docs that contradict the model, renders that show a feature on the wrong face.
 
 Runs on ZCode (`part-reviewer-glm` shards) and Claude Code (`part-reviewer-claude` shards).
 
@@ -17,7 +17,7 @@ Runs on ZCode (`part-reviewer-glm` shards) and Claude Code (`part-reviewer-claud
 | The user wants… | Use instead |
 |---|---|
 | One dimension or fit checked | the session itself — read part.cs, the probe and the datasheet |
-| The mechanical gates (dimensions, meshes, fits, strength) | the pipeline's tools (`check.cs`, `fit.cs`, `strength.cs`) |
+| The mechanical gates (dimensions, meshes, fits, clips, strength) | the pipeline's tools (`check.cs`, `fit.cs`, `strength.cs`) |
 | A part reviewed before any model exists | `/project-as-code` (a new project's interrogation and brief), or the 3dpart-as-code kickoff for an existing repository (`${CLAUDE_PLUGIN_ROOT}/skills/3dpart-as-code/references/kickoff.md`) |
 | The boards a case mates with reviewed | pcb-as-code's `hw-review` |
 

@@ -44,9 +44,10 @@ Loads =
   guess: ask the user.
 - **Estimate and Filament count here.** The slicer must print at least that
   shell and infill. The layers lie across the body's `Up`, or along its `Bed` face. `Filaments` has
-  PLA, matte PLA and PETG with cautious figures; brands differ by a factor of
-  two, so for a part that matters declare a `Filament` from the maker's data
-  sheet: tensile strengths (X-Y and Z), never the bending strength.
+  PLA, matte PLA, PETG, PCTG, ASA, ABS and a PC blend with cautious figures;
+  brands differ by a factor of two, so for a part that matters declare a
+  `Filament` from the maker's data sheet: tensile strengths (X-Y and Z), never
+  the bending strength.
 - **A part that moves** (a `Joint`) is solved where it is drawn. A position
   that matters is a load of its own, with its force turned to match.
 
@@ -106,10 +107,11 @@ safety depends on.
 - Against 24 kinds of published PLA bars (notched, 10 to 90 % infill) it
   promised 62 to 88 % of the average load at which they broke. A bar bore 1.1
   to 1.6 times what it promised.
-- Never compared with a test: PETG, loads that last, bowing of parts with
+- Never compared with a test: any plastic but PLA, loads that last, bowing of parts with
   infill. The lasting shares are an estimate.
 - The stress is read 1.2 mm away from holds and sharp inside corners, since
   plastic does not feel a smaller notch.
+- **A clip** is not a load: `fit.cs` judges it (`snaps.md`).
 - **Left out**: impact and dropping, heat (PLA softens around 55 °C), vibration
   and repeated loads, what a screw head or an insert does to the plastic, glue,
   friction, parts pushing on each other, the part's own weight.

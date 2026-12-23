@@ -1,4 +1,4 @@
-# Step 4 — fit: clearances, insertion paths and joints
+# Step 4 — fit: clearances, insertion paths, joints and clips
 
 `dotnet run mech/tools/fit.cs` runs `pac.py fit` on the built STEPs and
 gates `build/fit.json`.
@@ -15,6 +15,9 @@ gates `build/fit.json`.
   each against each `Against` body. Positions are in mm or degrees.
 - **Named fit** (`FitCheck(..., Fit: "slip")`): the fit's gap on a tight, a
   usual and a loose printer (`fits.md`).
+- **Clip** (`Snap`): whether its arm breaks, goes in, holds and has room to
+  bend, under its own line, `SNAP PROBLEMS: 0` (`snaps.md`). Sweeps and joints
+  between a clip's two bodies are done without its hook, which bends aside.
 
 The overlap comes first because `distance_to` measures surface to surface:
 a body buried entirely inside another reads a positive distance.

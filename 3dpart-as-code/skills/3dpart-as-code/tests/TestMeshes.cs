@@ -39,6 +39,32 @@ public static class TestMeshes
         return tris;
     }
 
+    /// The same for any outline without holes, cut into triangles by its ears.
+    public static List<Tri> Extruded(double depth, params (double X, double Z)[] outline)
+    {
+        static double Turn((double X, double Z) a, (double X, double Z) b, (double X, double Z) c) => (b.X - a.X) * (c.Z - a.Z) - (b.Z - a.Z) * (c.X - a.X);
+        var tris = new List<Tri>();
+        var left = outline.ToList();
+        while (left.Count > 2)
+        {
+            var n = left.Count;
+            var i = Enumerable.Range(0, n).First(i =>
+            {
+                var (a, b, c) = (left[(i + n - 1) % n], left[i], left[(i + 1) % n]);
+                return Turn(a, b, c) > 1e-12 && !left.Any(p => p != a && p != b && p != c && Turn(a, b, p) >= 0 && Turn(b, c, p) >= 0 && Turn(c, a, p) >= 0);
+            });
+            V3 P(int k, double y) => new(left[(k + n) % n].X, y, left[(k + n) % n].Z);
+            tris.AddRange([new(P(i - 1, 0), P(i, 0), P(i + 1, 0)), new(P(i - 1, depth), P(i + 1, depth), P(i, depth))]);
+            left.RemoveAt(i);
+        }
+        for (var i = 0; i < outline.Length; i++)
+        {
+            var (a, b) = (outline[i], outline[(i + 1) % outline.Length]);
+            tris.AddRange(Quad(new(a.X, 0, a.Z), new(a.X, depth, a.Z), new(b.X, depth, b.Z), new(b.X, 0, b.Z)));
+        }
+        return tris;
+    }
+
     /// An upright tube, `n` facets round.
     public static List<Tri> Tube(double outerR, double innerR, double h, int n)
     {

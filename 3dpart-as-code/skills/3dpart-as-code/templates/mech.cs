@@ -76,7 +76,7 @@ public sealed record Layout(string Root)
     /// tool's includes), and the pipeline's own files (make.cs's stage list
     /// and runner).
     public static readonly string[] NotInputs =
-        ["stl.cs", "raster.cs", "checks.cs", "partedit.cs", "paramsheet.cs", "pipeline.cs", "stages.cs", "fea.cs", "direction.cs", "pac_fea.py"];
+        ["stl.cs", "raster.cs", "checks.cs", "partedit.cs", "paramsheet.cs", "pipeline.cs", "stages.cs", "fea.cs", "direction.cs", "snap.cs", "pac_fea.py"];
 
     /// Every file the outputs derive from: everything build.cs pulls in with
     /// `#:include`, transitively — so a file outside mech/ (the board
@@ -384,9 +384,10 @@ public static class Python
     public static (int Rc, string Stdout, string Stderr) Assembly(Layout l, string python) =>
         Run(python, [l.Pac, "assembly", "--params", l.Params, "--out", l.Build], l);
 
-    /// pac.py's fit stage → build/fit.json.
-    public static (int Rc, string Stdout, string Stderr) Fit(Layout l, string python) =>
-        Run(python, [l.Pac, "fit", "--params", l.Params, "--out", l.Build], l);
+    /// pac.py's fit stage → build/fit.json. `snaps`: where the clips are
+    /// (SnapGate.Request), when there are any.
+    public static (int Rc, string Stdout, string Stderr) Fit(Layout l, string python, string? snaps = null) =>
+        Run(python, [l.Pac, "fit", "--params", l.Params, "--out", l.Build, .. snaps is null ? Array.Empty<string>() : ["--snaps", snaps]], l);
 
     /// Run without throwing; pac.py is importable (PYTHONPATH = tools/).
     public static (int Rc, string Stdout, string Stderr) Run(string exe, IEnumerable<string> args, Layout? l = null)

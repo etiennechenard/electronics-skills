@@ -5,8 +5,9 @@
 // or moved to see inside), each annotated body with its parameters drawn as
 // numbered dimension lines (the numbers the parameter sheet's # column
 // shows), and in reproduce mode each measured body with its numbered
-// callouts — the sheet the calipers fill in; and each load part.cs declares,
-// what holds the body and what pushes on it. Refuses a stale build.
+// callouts — the sheet the calipers fill in; each load part.cs declares,
+// what holds the body and what pushes on it; and each clip, its arm bent as
+// far as it must go, in red. Refuses a stale build.
 //
 //   dotnet run mech/tools/render.cs [-- --mech <dir>]
 
@@ -18,6 +19,7 @@
 #:include mech.cs
 #:include stl.cs
 #:include checks.cs
+#:include snap.cs
 #:include raster.cs
 
 using Checks;
@@ -26,6 +28,7 @@ using Mesh;
 using Part;
 using PartModel;
 using Raster;
+using Snaps;
 
 var l = Layout.Here(args);
 var m = PartDesign.Model;
@@ -123,6 +126,19 @@ foreach (var c in m.Loads)
     }
     foreach (var v in new[] { View.Iso, View.IsoBack, View.Right })
         Save(s, v, $"{c.Body}-load-{c.Name}", $"{c.Name} on {c.Body}");
+}
+foreach (var c in m.Snaps)
+{
+    var own = Stl.Load(l.AsmStl(c.Arm));
+    if (ArmShape.Measure(own, c).Arm is not { } arm)
+        continue;   // fit.cs says why
+    // the arm alone would be a speck on its body: only what is around it
+    var near = new Stl();
+    var reach = 1.2 * arm.Length;
+    near.Tris.AddRange(own.Tris.Where(t => new[] { t.A, t.B, t.C }.All(p => (p - arm.At(arm.Length / 2)).Length < reach)));
+    var s = new Scene().Add(near, colour[c.Arm]).Add(SnapGate.Picture(m, c, arm, rest: true), colour[c.Arm]).Add(SnapGate.Picture(m, c, arm), Rgb.Marker);
+    foreach (var v in new[] { View.Iso, View.IsoBack, View.Front, View.Right })
+        Save(s, v, $"{c.Arm}-snap-{c.Name}", $"{c.Name}: {c.Arm} bent {c.Bends}");
 }
 Console.WriteLine($"{m.Name}: {n} renders in {Path.GetRelativePath(l.Root, l.Renders)}");
 return 0;
