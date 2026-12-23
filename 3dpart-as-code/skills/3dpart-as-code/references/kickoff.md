@@ -29,9 +29,12 @@ Ask the user, record the answers in `docs/mech.md`. Pin down, in this order:
 1. **Mode.** Design (a new part) or reproduce (a copy of a part that
    exists). Reproduce → also read `reproduce-mode.md` now: the maker's
    drawing or STEP is looked for before anything is measured.
-2. **Function.** What the part does, what holds it, what it holds; loads
-   (static, impact, a screw torque, a snap that flexes); which surfaces
-   matter (mating, sealing, visible) and which are free.
+2. **Function.** What the part does, what holds it, what it holds; which
+   surfaces matter (mating, sealing, visible) and which are free. Then the
+   loads, which the brief has no line for, so always ask: what pushes or
+   pulls on it, how hard (a weight in kg will do), for how long (a moment, or
+   weeks), and what happens if it breaks. Each steady one becomes a `LoadCase`
+   (`strength.md`); impacts and snaps that flex are noted, no gate judges them.
 3. **Mates.** Everything it touches: boards (pcb-as-code →
    `pcb-bridge.md`), screws and inserts (size, type), other printed parts,
    bought parts with a datasheet drawing. Each mate becomes a fit or a
@@ -55,16 +58,16 @@ Create the layout (see `project-structure.md`), then:
 
 - **Copy the templates and the suite.** The skill's base directory (the
   folder holding SKILL.md) has `templates/` and `tests/` side by side:
-  - `templates/*.cs` and `templates/pac.py` → `mech/tools/`;
+  - `templates/*.cs`, `templates/pac.py` and `templates/pac_fea.py` → `mech/tools/`;
   - `templates/parts/bracket.py` → `mech/parts/`;
-  - `templates/requirements.txt` → `mech/`;
+  - `templates/requirements.txt` and `templates/requirements-fea.txt` → `mech/`;
   - `tests/` → `mech/tools/tests/` (without its `bin/` and `obj/`);
   - the worked example a second time, as the pipeline test's fixture:
     `templates/part.cs` and `templates/parts/bracket.py` →
     `mech/tools/tests/example/` (the csproj never compiles that folder).
   A file already in place (a re-run after an interruption) is the
   project's: keep it and copy only the missing ones.
-- **Rewrite the csproj for the project's layout.** It compiles the ten
+- **Rewrite the csproj for the project's layout.** It compiles the eleven
   libraries by relative path, `..\templates\<name>.cs` in the plugin; in
   `mech/tools/tests/` they become `..\partmodel.cs`, `..\part.cs`, and so
   on. Never a bare `..\*.cs` glob: it would also compile the entry files'
@@ -83,18 +86,20 @@ Create the layout (see `project-structure.md`), then:
   `dotnet run mech/tools/make.cs -- --list` shows each stage's resolved
   inputs (`make.md`).
 - **Ignore the generated and local files** in the root `.gitignore`
-  (create it in a fresh folder): `mech/.venv/`, `mech/build/`, `mech/.stamps/`, `.~new-*/`,
+  (create it in a fresh folder): `mech/.venv/`, `mech/.venv-fea/`, `mech/build/`, `mech/.stamps/`, `.~new-*/`,
   `mech/params.xlsx`, `mech/~$params.xlsx`, `mech/params.tmp.xlsx`, `mech/tools/tests/bin/`, `mech/tools/tests/obj/`. `mech/out/` IS committed
   — it is what gets printed.
 - **Prove the copy** from the project root:
   1. `dotnet run mech/tools/smoke.cs` → `smoke ok`;
   2. `dotnet run mech/tools/build.cs` (creates `mech/.venv` and installs the
      pinned kernel on first run, a few minutes), then `check.cs`, `fit.cs`,
-     `render.cs`, `sheet.cs`, `export.cs` on the example — every gate at 0 (`sheet.cs` and `export.cs` download the ClosedXML and Roslyn packages on their first run);
+     `strength.cs` (its first run makes `mech/.venv-fea`, about 380 MB more, for
+     the example's load), `render.cs`, `sheet.cs`, `export.cs` on the example — every gate at 0 (`sheet.cs` and `export.cs` download the ClosedXML and Roslyn packages on their first run);
   3. `dotnet test mech/tools/tests` with `PAC_PYTHON` set to the
      absolute path of `mech/.venv/Scripts/python.exe` (Windows) so the
      pipeline tests run live rather than early-returning (they run from
-     their output folder, where a relative path finds nothing);
+     their output folder, where a relative path finds nothing), and
+     `PAC_FEA_PYTHON` to `mech/.venv-fea`'s the same way for the strength tests;
   4. `dotnet run mech/tools/make.cs` (it runs the gates once more to stamp
      them), then `-- --status`: `STALE STAGES: 0`.
 - **The example stays until the project's own part builds.** It is what the copied part.cs
@@ -117,11 +122,12 @@ Create the layout (see `project-structure.md`), then:
 
 | Section | Holds | Grown by |
 |---|---|---|
-| Purpose | function, loads, the surfaces that matter | 0 |
+| Purpose | function, the surfaces that matter | 0 |
 | Mates | each mate, its fit or reference body, and why | 0, 1, 4 |
 | Material and environment | the class and the reason (temperature, UV…) | 0 |
 | Bodies | each printed body, its print orientation and why | 1, 2 |
 | Hardware | screws, inserts, magnets, with datasheet references | 0, 1 |
+| Loads | each load, where its figure comes from, and the solver's margin | 0, 1 |
 | Fits | the named fits' values, and any coupon results that tuned them | 1, 5 |
 | Measurement sheet | reproduce mode: `Model.SheetMarkdown()` pasted after each measuring round | 1 |
 | Assembly | the order, insertion paths, what to check on the first print | 4, 6 |

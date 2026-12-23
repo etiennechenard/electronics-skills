@@ -22,9 +22,18 @@ public sealed record Layout(string Root)
     public string Sheet => Path.Combine(Root, "params.xlsx");
     public string Params => Path.Combine(Build, "params.json");
     public string FitReport => Path.Combine(Build, "fit.json");
+    public string StrengthReport => Path.Combine(Build, "strength.json");
+    /// The same, where a build does not empty it (beside make.cs's stamps).
+    public string StrengthKept => Path.Combine(Root, ".stamps", "strength", "solved.json");
     public string Requirements => Path.Combine(Root, "requirements.txt");
     public string Venv => Path.Combine(Root, ".venv");
     public string Pac => Path.Combine(Tools, "pac.py");
+
+    /// The strength solver and its own environment: NGSolve brings an
+    /// OpenCascade that must not meet build123d's.
+    public string PacFea => Path.Combine(Tools, "pac_fea.py");
+    public string FeaRequirements => Path.Combine(Root, "requirements-fea.txt");
+    public string FeaVenv => Path.Combine(Root, ".venv-fea");
 
     public string Step(string body) => Path.Combine(Build, body + ".step");
     public string Stl(string body) => Path.Combine(Build, body + ".stl");
@@ -66,7 +75,7 @@ public sealed record Layout(string Root)
     /// tool's includes), and the pipeline's own files (make.cs's stage list
     /// and runner).
     public static readonly string[] NotInputs =
-        ["stl.cs", "raster.cs", "checks.cs", "partedit.cs", "paramsheet.cs", "pipeline.cs", "stages.cs"];
+        ["stl.cs", "raster.cs", "checks.cs", "partedit.cs", "paramsheet.cs", "pipeline.cs", "stages.cs", "fea.cs", "pac_fea.py"];
 
     /// Every file the outputs derive from: everything build.cs pulls in with
     /// `#:include`, transitively — so a file outside mech/ (the board
@@ -86,7 +95,7 @@ public sealed record Layout(string Root)
         var build = Path.Combine(Tools, "build.cs");
         var libs = IncludeClosure(File.Exists(build) ? [build] : Files(Tools, "*.cs", SearchOption.TopDirectoryOnly))
             .Where(f => !NotInputs.Contains(Path.GetFileName(f)) && !Entry(f));
-        return libs.Concat(Files(Tools, "*.py", SearchOption.TopDirectoryOnly))
+        return libs.Concat(Files(Tools, "*.py", SearchOption.TopDirectoryOnly).Where(f => !NotInputs.Contains(Path.GetFileName(f))))
             .Concat(Files(Parts, "*.py", SearchOption.AllDirectories))
             .Concat(File.Exists(Requirements) ? [Requirements] : [])
             .Concat((extra ?? []).Select(e => Path.GetFullPath(Path.Combine(Root, e))));
@@ -275,10 +284,11 @@ public static class Python
         var env = Environment.GetEnvironmentVariable("PAC_PYTHON");
         if (!string.IsNullOrEmpty(env))
             return env;
-        return OperatingSystem.IsWindows()
-            ? Path.Combine(l.Venv, "Scripts", "python.exe")
-            : Path.Combine(l.Venv, "bin", "python");
+        return In(l.Venv);
     }
+
+    static string In(string venv) => OperatingSystem.IsWindows()
+        ? Path.Combine(venv, "Scripts", "python.exe") : Path.Combine(venv, "bin", "python");
 
     /// The interpreter, creating the venv and installing requirements.txt
     /// on first use. build123d wheels lag new Pythons, so the venv is made
@@ -287,21 +297,52 @@ public static class Python
     public static string Ensure(Layout l)
     {
         var py = Find(l);
-        if (File.Exists(py))
-            return py;
         // PAC_PYTHON may name this project's own venv before it exists (the
         // mech tests want it set): create that one; any other path is a mistake
-        var own = OperatingSystem.IsWindows() ? Path.Combine(l.Venv, "Scripts", "python.exe") : Path.Combine(l.Venv, "bin", "python");
-        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PAC_PYTHON"))
-            && !string.Equals(Path.GetFullPath(py), Path.GetFullPath(own), StringComparison.OrdinalIgnoreCase))
+        var own = string.Equals(Path.GetFullPath(py), Path.GetFullPath(In(l.Venv)), StringComparison.OrdinalIgnoreCase);
+        if (own ? Ready(l.Venv) : File.Exists(py))
+            return py;
+        if (!own)
             throw new FileNotFoundException($"PAC_PYTHON points at {py}, which does not exist");
+        return Make(l.Venv, l.Requirements);
+    }
+
+    /// The strength solver's interpreter: PAC_FEA_PYTHON wins, else the
+    /// project's .venv-fea, made on first use (a download of about 380 MB).
+    public static string EnsureFea(Layout l)
+    {
+        if (Environment.GetEnvironmentVariable("PAC_FEA_PYTHON") is { Length: > 0 } env)
+            return File.Exists(env) ? env : throw new FileNotFoundException($"PAC_FEA_PYTHON points at {env}, which does not exist");
+        return Ready(l.FeaVenv) ? In(l.FeaVenv) : Make(l.FeaVenv, l.FeaRequirements);
+    }
+
+    /// In a venv from before Make until its last package is in. An install that
+    /// failed or was stopped leaves it, and the next run starts over.
+    internal const string Unfinished = ".unfinished";
+
+    internal static bool Ready(string venv) => File.Exists(In(venv)) && !File.Exists(Path.Combine(venv, Unfinished));
+
+    /// A new venv with the requirements installed.
+    static string Make(string venv, string requirements)
+    {
+        if (!File.Exists(requirements))
+            throw new FileNotFoundException($"{requirements} is missing: copy it from the skill's templates");
         var ver = Environment.GetEnvironmentVariable("PAC_PYTHON_VERSION") is { Length: > 0 } v ? v : "3.12";
-        Console.WriteLine($"creating {l.Venv} (Python {ver}) and installing {Path.GetFileName(l.Requirements)}");
+        Console.WriteLine($"creating {venv} (Python {ver}) and installing {Path.GetFileName(requirements)}");
         var (exe, pre) = OperatingSystem.IsWindows() ? ("py", new[] { "-" + ver }) : ("python" + ver, Array.Empty<string>());
-        Check(Run(exe, [.. pre, "-m", "venv", l.Venv]), "creating the venv");
-        Check(Run(py, ["-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", l.Requirements]),
-            "pip install -r requirements.txt");
-        return py;
+        var mark = Path.Combine(venv, Unfinished);
+        if (File.Exists(mark))
+            Directory.Delete(venv, recursive: true);
+        if (!Directory.Exists(venv))
+        {
+            Directory.CreateDirectory(venv);
+            File.WriteAllText(mark, "");
+        }
+        Check(Run(exe, [.. pre, "-m", "venv", venv]), "creating the venv");
+        Check(Run(In(venv), ["-m", "pip", "install", "--disable-pip-version-check", "-q", "-r", requirements]),
+            $"pip install -r {Path.GetFileName(requirements)}");
+        File.Delete(mark);
+        return In(venv);
     }
 
     /// Run a geometry script the way pac.load() expects.

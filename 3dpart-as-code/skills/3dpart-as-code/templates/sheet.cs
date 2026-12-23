@@ -6,7 +6,7 @@
 //   dotnet run mech/tools/sheet.cs [-- --mech <dir>]          generate
 //   dotnet run mech/tools/sheet.cs -- pull [--mech <dir>]     apply the edits
 //
-// After a pull, rebuild: build, check, fit, render, sheet.
+// After a pull, rebuild: build, check, fit, strength, render, sheet.
 
 #:sdk Microsoft.NET.Sdk
 #:property TargetFramework=net10.0
@@ -19,6 +19,7 @@
 #:include mech.cs
 #:include stl.cs
 #:include checks.cs
+#:include fea.cs
 #:include partedit.cs
 #:include paramsheet.cs
 
@@ -73,7 +74,7 @@ int Pull()
     foreach (var w in read.Warnings)
         Console.WriteLine(Ascii($"  warning: {w}"));
     Gates.Report("PULL", []);
-    Console.WriteLine("rebuild: build, check, fit, render, sheet");
+    Console.WriteLine("rebuild: build, check, fit, strength, render, sheet");
     return 0;
 }
 
@@ -89,7 +90,7 @@ int Generate()
     if (stale.Count > 0)
     {
         Gates.Report("STALE", stale);
-        Console.WriteLine("run build, check, fit, render first");
+        Console.WriteLine("run build, check, fit, strength, render first");
         return 1;
     }
 
@@ -110,6 +111,7 @@ int Generate()
         ("DIM", [.. Gates.Dims(m, probes), .. Gates.Sources(m)]),
         ("MESH", Gates.Meshes(m, l, probes, [])),
         ("FIT", Gates.Fit(m, l)),
+        ("STRENGTH", Fea.Strength.Check(m, l)),
     ]);
     if (result.Problems.Count > 0)
     {

@@ -14,9 +14,9 @@ dotnet run mech/tools/make.cs -- --force render     # run it though it is fresh
 `pipeline.cs` and `make.cs` are the same files pcb-as-code ships. The
 stages are this project's, in `mech/tools/stages.cs`:
 
-- **The stages.** One per tool: build, check, fit, render and export.
-  build, check and fit declare a gate line (`BUILD PROBLEMS: 0`,
-  `MESH PROBLEMS: 0`, `FIT PROBLEMS: 0`); render and export are judged by
+- **The stages.** One per tool: build, check, fit, strength, render and
+  export. The first four declare a gate line (`BUILD PROBLEMS: 0`,
+  `MESH PROBLEMS: 0`, `FIT PROBLEMS: 0`, `STRENGTH PROBLEMS: 0`); render and export are judged by
   their exit code alone, which every tool sets on its own gates.
 - **Inputs.** A tool's own file and everything its `#:include` lines pull
   in are inputs without being listed. That covers part.cs, and a board
@@ -29,11 +29,12 @@ stages are this project's, in `mech/tools/stages.cs`:
     build stage's inputs.
 - **Outputs are named exactly.** The template's `BuildOutputs` lists
   build's own files by type (`*.step`, `*.stl`, `probe-*.json`,
-  `params.json`, `inputs.json`, its folders), because `build/` also holds fit.json and the
-  renders, which come from later stages. A glob as wide as
+  `params.json`, `inputs.json`, its folders), because `build/` also holds fit.json,
+  strength.json and the renders, which come from later stages. A glob as wide as
   `mech/build/**` would count those as hand edits of the build's output.
 - **Stamps.** `mech/.stamps/<stage>.json` holds sha256 hashes of what the
-  stage last passed on. It is gitignored, as are its logs.
+  stage last passed on. It is gitignored, as are its logs and the loads already
+  solved (`strength/`).
   - A stage is stale when an input changed, appeared or went, or when an
     output it wrote is missing or was edited, or when its `Args`, `Gate`,
     `Outputs` or `Cwd` in stages.cs changed (a stage whose `Outputs`

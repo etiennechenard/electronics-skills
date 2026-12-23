@@ -29,7 +29,8 @@ Then:
   source and whether critical), named fits (snug, slip, loose, together —
   gap per side, chosen to work without a test print), bodies with their
   print orientation and their wall and overhang limits, expected
-  dimensions, clearance, insertion-path and joint checks,
+  dimensions, clearance, insertion-path and joint checks, the loads a body
+  must bear and its filament,
   the printer envelope, and in reproduce mode the measurement sheet.
 - **`mech/parts/*.py`** — build123d scripts — read those numbers, build the
   bodies in assembly coordinates and probe the features part.cs expects.
@@ -41,11 +42,16 @@ Then:
   (`FIT PROBLEMS: 0`: no overlap, every gap, every insertion path and joint
   checked over its whole travel, every named fit that has a use (slide,
   snug, together) on a tight, a usual and a loose printer) →
+  `strength.cs` (`STRENGTH PROBLEMS: 0`: each load `part.cs` declares, solved
+  by finite elements as the part is printed: walls, infill, layers) →
   `render.cs` (PNG views for people and reviewers: print poses, the
   assembly with the real KiCad boards in place, open / cutaway / exploded
   views of the inside) → `export.cs` (refuses
   anything stale or dirty; writes `mech/out/`: STL per printed body in print
   orientation, STEP, assembly, renders, manifest).
+- **The strength answer is an estimate**, for the declared loads only.
+  Published PLA test bars bore 1.1 to 1.6 times what it promised; impact,
+  heat and vibration are left out (`references/strength.md`).
 - **Two modes.** *Design* invents a part — an enclosure whose slots, seats
   and bosses come straight from a pcb-as-code board, a bracket, a jig.
   *Reproduce* copies an existing part: the agent looks for the maker's
@@ -61,7 +67,7 @@ Then:
   the real bodies — print in minutes, to tune a fit that really matters.
 - **`/3dpart-review`** sweeps cheap read-only reviewer agents over the docs,
   part.cs, the scripts and the renders in waves (dimensions against mating
-  parts' datasheets, printability, fits, docs consistency); the session
+  parts' datasheets, printability, fits, loads, docs consistency); the session
   triages, fixes the source and rebuilds.
 
 ## What's in the plugin
@@ -77,13 +83,13 @@ Then:
 └── skills/
     ├── 3dpart-as-code/
     │   ├── SKILL.md         the map: rules, pipeline, toolchain, templates, gotchas
-    │   ├── references/      kickoff, step1 … step6, reproduce mode, pcb bridge,
+    │   ├── references/      kickoff, step1 … step6, reproduce mode, pcb bridge, strength,
     │   │                    project structure, dotnet conventions, fits, make
     │   │                    (the pipeline), brief (the shared brief format)
     │   ├── templates/       copied into a project's mech/tools/ (and parts/):
     │   │     partmodel.cs   the model types: Param, Fit, Body, ExpectedDim,
-    │   │                    FitCheck, SweepCheck, Joint, Envelope, Measurement,
-    │   │                    Board, AssemblyView, Model
+    │   │                    FitCheck, SweepCheck, Joint, LoadCase, Filament, Envelope,
+    │   │                    Measurement, Board, AssemblyView, Model
     │   │     part.cs        the project's model — ships a worked example
     │   │                    (L-bracket, slip-fit pin, hole coupon)
     │   │     mech.cs        mech/ layout, build inputs, the kicad-cli board
@@ -99,9 +105,10 @@ Then:
     │   │     paramsheet.cs the params.xlsx writer / reader (ClosedXML)
     │   │     pac.py         the build123d helper (body, probes, coupons,
     │   │                    export; fit and assembly stages)
+    │   │     fea.cs pac_fea.py   the strength gate and its solver (NGSolve)
     │   │     parts/bracket.py   the example's geometry
-    │   │     build.cs check.cs fit.cs render.cs sheet.cs export.cs smoke.cs
-    │   │     requirements.txt   build123d pinned
+    │   │     build.cs check.cs fit.cs strength.cs render.cs sheet.cs export.cs smoke.cs
+    │   │     requirements.txt requirements-fea.txt   build123d, ngsolve pinned
     │   └── tests/           xUnit suite: mesh, renderer + PNG, model, gates,
     │                        and the example through the whole pipeline with
     │                        deliberate breaks each gate must catch
@@ -116,7 +123,9 @@ Then:
 - **Python 3.12**, the tested version (`py -3.12` on Windows; set
   `PAC_PYTHON_VERSION` to make the venv from another, 3.10 or newer):
   build123d's OpenCascade wheels lag new Python releases. `build.cs` creates `mech/.venv` and installs the
-  pinned `requirements.txt` on first run (a few hundred MB).
+  pinned `requirements.txt` on first run (a few hundred MB). `strength.cs`
+  makes a second one, `mech/.venv-fea` (about 380 MB), for the first load it
+  solves.
 - **KiCad 10** (`kicad-cli`) only for parts that mate with boards: `build.cs`
   exports the boards `part.cs` shows (with their parts' 3D models) on every
   build, for the assembly renders and `assembly.step`.
@@ -127,4 +136,5 @@ Tests: `dotnet test 3dpart-as-code/skills/3dpart-as-code/tests`. The pipeline
 tests run live when `PAC_PYTHON` is the absolute path of an interpreter —
 point it at a venv made from `templates/requirements.txt` — and return early
 when it is unset; set to a relative path or to no file, they fail, and an
-interpreter without build123d fails them too.
+interpreter without build123d fails them too. The strength tests want
+`PAC_FEA_PYTHON` the same way (a venv from `templates/requirements-fea.txt`).

@@ -1,0 +1,7 @@
+# The strength solver's own environment (pac_fea.py), apart from
+# requirements.txt: ngsolve brings its own OpenCascade, which must not meet
+# build123d's.
+ngsolve==6.2.2608
+netgen-mesher==6.2.2608
+numpy==2.5.5
+scipy==1.18.1

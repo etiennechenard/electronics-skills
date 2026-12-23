@@ -34,7 +34,7 @@ public static class Stages
                 // make.cs stamps only what is listed here and build.cs's own
                 // #:include closure, so an unlisted
                 // board edit leaves this stage fresh (check.cs still refuses)
-                Inputs = ["mech/parts/**/*.py", "mech/tools/*.py", "mech/requirements.txt"],
+                Inputs = ["mech/parts/**/*.py", "mech/tools/pac.py", "mech/requirements.txt"],
                 Outputs = BuildOutputs,
                 Gate = @"BUILD PROBLEMS: 0\b",
                 Cost = Cost.Slow,
@@ -50,6 +50,14 @@ public static class Stages
                 Outputs = ["mech/build/fit.json"],
                 Gate = @"FIT PROBLEMS: 0\b",
             },
+            // solves the loads part.cs declares; without any it is done at once
+            new("strength", "mech/tools/strength.cs")
+            {
+                Inputs = [.. BuildOutputs, "mech/tools/pac_fea.py", "mech/requirements-fea.txt"],
+                Outputs = ["mech/build/strength.json"],
+                Gate = @"STRENGTH PROBLEMS: 0\b",
+                Cost = Cost.Slow,
+            },
             new("render", "mech/tools/render.cs")
             {
                 Inputs = BuildOutputs,
@@ -57,7 +65,7 @@ public static class Stages
             },
             new("export", "mech/tools/export.cs")
             {
-                Inputs = [.. BuildOutputs, "mech/build/fit.json", "mech/build/renders/**", "mech/params.xlsx"],
+                Inputs = [.. BuildOutputs, "mech/build/fit.json", "mech/build/strength.json", "mech/tools/pac_fea.py", "mech/build/renders/**", "mech/params.xlsx"],
                 Outputs = ["mech/out/**"],
             },
         ]);

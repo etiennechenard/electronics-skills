@@ -5,7 +5,8 @@
 // or moved to see inside), each annotated body with its parameters drawn as
 // numbered dimension lines (the numbers the parameter sheet's # column
 // shows), and in reproduce mode each measured body with its numbered
-// callouts — the sheet the calipers fill in. Refuses a stale build.
+// callouts — the sheet the calipers fill in; and each load part.cs declares,
+// what holds the body and what pushes on it. Refuses a stale build.
 //
 //   dotnet run mech/tools/render.cs [-- --mech <dir>]
 
@@ -101,6 +102,27 @@ foreach (var g in m.Measurements.GroupBy(x => x.Body))
         s.Mark(new Callout(x.Id, new V3(x.At.X, x.At.Y, x.At.Z)));
     foreach (var v in views)
         Save(s, v, $"{g.Key}-callouts", $"{g.Key} measure");
+}
+foreach (var c in m.Loads)
+{
+    static string F(double v) => v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+    var mesh = Stl.Load(l.AsmStl(c.Body));
+    var size = mesh.Bounds().Size;
+    var reach = Math.Max(size.X, Math.Max(size.Y, size.Z)) / 5;
+    var s = new Scene().Add(mesh, colour[c.Body]);
+    foreach (var h in c.Hold)
+        s.Mark(new Callout(h.Axes == "xyz" ? "held" : $"held {h.Axes}", new V3(h.At.X, h.At.Y, h.At.Z)));
+    foreach (var p in c.Push)
+    {
+        var at = new V3(p.At.X, p.At.Y, p.At.Z);
+        if (p.Newtons is { } f && Math.Sqrt(f.X * f.X + f.Y * f.Y + f.Z * f.Z) is > 0 and var force)
+            // a line along the force that ends on the face
+            s.Dim(new DimLine($"{F(force)} N", new V3(at.X - f.X / force * reach, at.Y - f.Y / force * reach, at.Z - f.Z / force * reach), at));
+        else
+            s.Mark(new Callout(p.Pressure is { } mpa ? $"{F(mpa)} MPa" : "torque", at));
+    }
+    foreach (var v in new[] { View.Iso, View.IsoBack, View.Right })
+        Save(s, v, $"{c.Body}-load-{c.Name}", $"{c.Name} on {c.Body}");
 }
 Console.WriteLine($"{m.Name}: {n} renders in {Path.GetRelativePath(l.Root, l.Renders)}");
 return 0;
